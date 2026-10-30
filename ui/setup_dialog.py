@@ -51,7 +51,7 @@ class SetupDialog(QDialog):
         if not os.path.exists(resource_path("models/whisper-small")):
             items.append("Missing local Whisper model directory: models/whisper-small")
         if not os.path.exists(resource_path("models/piper")):
-            items.append("Missing local Piper model directory: models/piper")
+            items.append("Missing local piper model directory: models/piper")
 
         for module_name in ("ultralytics", "torch", "faster_whisper", "sounddevice", "serial", "dotenv"):
             if importlib.util.find_spec(module_name) is None:
