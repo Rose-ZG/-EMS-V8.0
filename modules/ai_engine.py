@@ -2,6 +2,7 @@ import os
 import platform
 import threading
 import time
+import unicodedata
 from collections import deque
 
 import cv2
@@ -11,6 +12,21 @@ from PySide6.QtGui import QImage
 
 from modules._resource import resource_path
 from modules.logger import Logger
+
+
+# Only a complete, unambiguous response can clear a fall alert.
+SAFE_FALL_REPLIES = frozenset({
+    "没事", "我没事", "不用帮忙", "我不需要帮助", "不需要帮助", "误报", "这是误报",
+    "i am fine", "i'm fine", "i am okay", "i'm okay", "i am ok", "i'm ok",
+    "no thanks", "no thank you", "no, thanks", "no, thank you",
+    "i do not need help", "i don't need help", "false alarm", "it's a false alarm",
+})
+
+
+def confirms_safety(reply: str) -> bool:
+    normalized = unicodedata.normalize("NFKC", reply).casefold().replace("’", "'")
+    normalized = " ".join(normalized.split()).rstrip(".!。！").rstrip()
+    return normalized in SAFE_FALL_REPLIES
 
 
 class VideoWorker(QThread):
@@ -319,48 +335,35 @@ class VideoWorker(QThread):
         return score
 
     def handle_emergency(self, current_frame):
+        safe_reply = False
+        prompt_played = False
         try:
-            self._handle_emergency_impl(current_frame)
+            self._log(lambda log: log.voice("Starting voice confirmation."))
+            if self.assistant is not None:
+                prompt_played = self.assistant.speak(
+                    "A possible fall was detected. Do you need help?"
+                )
+            if prompt_played:
+                reply = self.assistant.record_and_transcribe(duration=3)
+                self._log(lambda log: log.voice(f"Voice reply: {reply or '[empty]'}"))
+                safe_reply = confirms_safety(reply)
         except Exception as exc:
             self._log(lambda log: log.error(f"Voice confirmation flow failed: {exc}"))
-            self.cancel_alarm_signal.emit()
-            self.fall_history.clear()
-            self.is_interacting = False
-
-    def _handle_emergency_impl(self, current_frame):
-        self._log(lambda log: log.voice("Starting voice confirmation."))
-        if self.assistant is None:
-            self.emergency_call_signal.emit(current_frame)
-            self.fall_history.clear()
-            self.is_interacting = False
-            return
-        self.assistant.speak("A possible fall was detected. Do you need help?")
-        reply = self.assistant.record_and_transcribe(duration=3).strip().lower()
-        self._log(lambda log: log.voice(f"Voice reply: {reply or '[empty]'}"))
-
-        danger_keywords = {"help", "emergency", "pain", "yes", "call", "doctor", "救命", "帮我", "摔倒"}
-        safe_keywords = {"no", "fine", "cancel", "ok", "不用", "没事", "误报"}
-
-        if len(reply) < 2:
-            needs_help = True
-        elif any(word in reply for word in safe_keywords):
-            self.assistant.speak("Alert cancelled.")
-            needs_help = False
-        elif any(word in reply for word in danger_keywords):
-            needs_help = True
-        else:
-            self.assistant.speak("I could not confirm safety, sending an alert.")
-            needs_help = True
-
-        if needs_help:
-            self.assistant.speak("Emergency contacts are being notified.")
-            self.emergency_call_signal.emit(current_frame)
-        else:
-            self.cancel_alarm_signal.emit()
-
-        self.fall_history.clear()
-        self.is_interacting = False
-        self._log(lambda log: log.info("Voice confirmation complete."))
+        finally:
+            try:
+                if safe_reply:
+                    self.cancel_alarm_signal.emit()
+                else:
+                    self.emergency_call_signal.emit(current_frame)
+                if prompt_played:
+                    self.assistant.speak(
+                        "Alert cancelled." if safe_reply else "Emergency contacts are being notified."
+                    )
+            except Exception as exc:
+                self._log(lambda log: log.error(f"Voice confirmation follow-up failed: {exc}"))
+            finally:
+                self.fall_history.clear()
+                self.is_interacting = False
 
     def _predict(self, frame):
         if self.model is None:

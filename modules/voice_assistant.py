@@ -49,8 +49,10 @@ class VoiceAssistant:
         except Exception as exc:
             _vlog(lambda log: log.warn(f"Whisper model unavailable: {exc}"))
 
-    def speak(self, text):
+    def speak(self, text) -> bool:
         _vlog(lambda log: log.voice(f"TTS: {text}"))
+        pythoncom = None
+        com_initialized = False
         try:
             import pyttsx3
             try:
@@ -60,13 +62,19 @@ class VoiceAssistant:
 
             if pythoncom is not None:
                 pythoncom.CoInitialize()
+                com_initialized = True
 
             engine = pyttsx3.init()
             engine.setProperty("rate", 160)
             engine.say(text)
             engine.runAndWait()
+            return True
         except Exception as exc:
             _vlog(lambda log: log.warn(f"TTS unavailable: {exc}"))
+            return False
+        finally:
+            if com_initialized:
+                pythoncom.CoUninitialize()
 
     def record_and_transcribe(self, duration=5, filename="temp/temp_ask.wav"):
         if self.model is None:
