@@ -2,7 +2,7 @@
 # Elder Monitor System V8.0(EMS)
 
 <p align="center">
-  <img src="assets/[EMS].png" alt="EMS Logo" width="200" style="border-radius: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.2);">
+  <img src="assets/ems-logo.png" alt="EMS 居家守护标识" width="144">
   <br>
   <em>基于AI YoloV8的独居老人智能姿态监护与多模态报警系统</em>
 </p>
@@ -49,34 +49,43 @@
 
 ---
 
+## 桌面应用
+
+![EMS 桌面监护首页，夜幕主题](assets/images/ems-desktop-night.png)
+
+监护首页集中展示实时画面、视频源、帧率和监护状态。语音询问、保存画面和解除警报都可从首页操作。事件记录页可查看运行日志和打开抓拍文件夹。设备与设置页用于切换视频源、配置联系人和调整检测参数。
+
+在右上角可切换 **清晨**、**夜幕** 和 **高对比** 主题。高对比主题使用更大的正文和更明显的控件边框。应用会记住上次选择。照护计划页中的服药提醒、家属协同和设备自检目前为界面预览。
+
 ## 📂 项目结构
 
 ```text
 elder_-monitor_-system/
-├── main.py                  # 系统主程序入口 (Controller 业务控制类)
-├── voice_assistant.py       # 语音助手内核模块 (封装全离线 Piper TTS 与 Whisper ASR)
-├── requirements.txt         # 跨平台开发环境依赖包列表
-├── yolov8n-pose.engine      # Jetson 边缘端 TensorRT 加速模型（可选）
-├── yolov8n-pose.pt          # 通用深度学习视觉权重文件
-├── modules/
-│   ├── ai_engine.py         # AI 视频多线程处理引擎 (VideoWorker 推理线程)
-│   ├── hardware_ctrl.py     # 硬件设备管理器 (Linux aplay/play 底层调用与串口协议)
-│   └── email_notifier.py    # SMTP 闭环邮件告警机制 (支持多模态 HTML + 图片嵌入)
-├── ui/
-│   └── dashboard.py         # 现代化深色主题 UI 仪表盘组件 (Dashboard 视图层)
-├── assets/
-│   └── audio/               # 本地高品质预置音效资源 (如 RING.wav)
-├── records/                 # 异常事件抓拍与日志截图存储文件夹 (系统自动创建)
-├── temp/                    # 临时双向交互录音中转区 (系统自动创建，定期释放占位)
-└── models/                  # 本地全离线大模型存放矩阵
-    └── whisper-small/       # Faster-Whisper 结构化模型依赖包
-    └── piper/               # Piper 神经网络 Onnx 语音模型及 Json 配置文件
-
+├── main.py                  # 桌面入口
+├── EMS.exe                  # Windows 启动器
+├── index.html               # 静态站点入口
+├── requirements.txt         # Python 依赖
+├── .env.example             # 邮件配置模板
+├── modules/                 # 推理、语音、硬件、邮件与日志
+├── ui/                      # 桌面界面
+├── tools/                   # Windows 启动器源代码
+├── docs/                    # Linux 部署指南和旧依赖快照
+└── assets/
+    ├── ems-logo.png          # 桌面端和文档标识
+    ├── ems-logo.ico          # Windows 图标
+    ├── images/              # 桌面界面截图
+    ├── results/             # 模型训练结果
+    ├── web/                 # 静态站点动画和音频
+    └── archive/             # 历史图片
 ```
 
 ---
 
 ## 🚀 部署与环境运行
+
+运行时生成的 `records/`、`temp/`，以及本地环境 `.venv/`、模型文件和 `.env` 由各设备自行管理。
+
+参考 [Linux / Jetson 部署指南](docs/linux-deployment.md)。启用邮件通知时，将 [`.env.example`](.env.example) 复制为 `.env`，在本机填写 SMTP 配置与收件地址。
 
 ### 1. 环境依赖安装
 
@@ -102,7 +111,19 @@ sudo apt-get install sox libsox-fmt-all
 * **Faster-Whisper**：将模型组件（`config.json`, `model.bin`, `vocabulary.txt`等）放置于 `models/whisper-small/`。
 * **Piper**：将华研女声模型放置于 `models/piper/zh_CN-huayan-medium.onnx` 及对应的 `.json` 配置文件。
 
-### 3. 一键启动
+### 3. 启动桌面端
+
+**Windows**：项目根目录已有 `.venv` 时，双击同目录的 [EMS.exe](EMS.exe) 即可启动。新检出项目可在 PowerShell 中初始化环境：
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+启动器需要与项目文件和 `.venv` 一起使用。启动失败时可查看 `temp/launcher.log`。
+
+**Linux 或直接运行源码**：
+
 
 在确保摄像头、麦克风等外设正常接通后，在终端执行：
 
@@ -116,7 +137,7 @@ python main.py
 ## 📊 跌倒报警业务全闭环流程
 
 1. **视觉异常感知**：AI 推理线程持续对输入视频流进行高性能全局追踪。一旦满足“双重判定”几何阈值，且滑动窗口判定跌倒帧比例大于 0.7 持续 0.5 秒时，系统升级状态为“内部预警”。
-2. **状态大屏响应**：本地大屏及 Web 远程端同步转换为高亮红色危险状态，动态同步实时帧率。
+2. **状态大屏响应**：桌面端显示疑似跌倒、语音确认或险情状态，并持续更新画面和帧率。
 3. **多模态防误报核实**：系统自动调用底层声卡锁，通过 `Piper` 引擎高分贝流式播报：“*系统检测到您可能摔倒了，需要报警吗？*”。随即系统开启 5 秒主动倾听期。
 4. **边缘智能决策**：
 * 匹配**危险关键词**或用户处于**静默/昏迷无响应状态**：触发最高级别紧急闭环。

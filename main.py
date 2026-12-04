@@ -7,9 +7,9 @@ import time
 
 import cv2
 import numpy as np
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import QApplication, QFileDialog, QDialog, QMainWindow
+from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow
 
 from modules._resource import ensure_runtime_dirs, resource_path
 from modules.ai_engine import VideoWorker
@@ -52,8 +52,9 @@ class Controller(QMainWindow):
         self.is_fall_ongoing = False
         self.fall_start_time = None
 
-        self.setWindowTitle("Elder Monitor System [EMS] v8.0")
-        self.resize(1200, 850)
+        self.setWindowTitle("EMS 居家守护")
+        self.resize(1200, 730)
+        self.setMinimumSize(900, 560)
         self._apply_window_icon()
 
         self.ui = MainDashboard()
@@ -65,7 +66,7 @@ class Controller(QMainWindow):
 
         self.hw = HardwareManager()
         self.worker = VideoWorker(debug=False)
-        self.worker.change_pixmap_signal.connect(self.update_ui, Qt.QueuedConnection)
+        self.worker.cameras_found.connect(self.update_camera_list, Qt.QueuedConnection)
         self.worker.emergency_call_signal.connect(self.process_emergency_alert, Qt.QueuedConnection)
         self.worker.pre_alarm_signal.connect(self.trigger_local_alarm, Qt.QueuedConnection)
         self.worker.cancel_alarm_signal.connect(self.reset_system, Qt.QueuedConnection)
@@ -74,12 +75,21 @@ class Controller(QMainWindow):
         self._setup_email_contacts()
 
         self.sync_params()
+        self.last_frame_time = 0.0
+        self.alert_state = None
+        self.camera_scan_complete = False
+        self.preview_timer = QTimer(self)
+        self.preview_timer.setInterval(66)
+        self.preview_timer.timeout.connect(self.update_preview)
+        self.preview_timer.start()
         self.worker.start()
-        self.refresh_cameras()
+        for issue in SetupDialog.missing_items():
+            if issue != "No setup issues detected.":
+                self.log.warn(issue)
         self.log.info("EMS controller started.")
 
     def _apply_window_icon(self):
-        for candidate in ("assets/[EMS].png", "img.png"):
+        for candidate in ("assets/ems-logo.ico", "assets/ems-logo.png"):
             icon_path = resource_path(candidate)
             if os.path.exists(icon_path):
                 self.setWindowIcon(QIcon(icon_path))
@@ -125,28 +135,48 @@ class Controller(QMainWindow):
         self.worker.angle_threshold = 95 - slider_val
         self.worker.conf_val = self.ui.c_slider.value() / 100.0
 
-    def update_ui(self, img, is_fall, fps):
-        self.ui.video_label.setPixmap(QPixmap.fromImage(img))
-        self.ui.fps_label.setText(f"FPS: {fps:.1f}")
-        if not self.worker.is_interacting and not self.worker.is_alarming:
-            self.ui.status_label.setText("Monitoring" if not is_fall else "Possible fall detected")
+    def update_preview(self):
+        frame = self.worker.latest_frame
+        now = time.monotonic()
+        self.ui.call_btn.setEnabled(self.worker.assistant is not None and not self.worker.is_interacting)
+        if frame and now - frame[3] < 3:
+            image, is_fall, fps, timestamp, is_test = frame
+            if timestamp != self.last_frame_time:
+                self.last_frame_time = timestamp
+                self.ui.video_label.setPixmap(QPixmap.fromImage(image))
+                self.ui.fps_label.setText(f"帧率 {fps:.0f}")
+                self.ui.source_label.setText("本地测试视频" if is_test else "摄像头画面")
+                self.ui.snap_btn.setEnabled(True)
+            if not self.alert_state:
+                if not self.worker.model:
+                    self.ui.set_status("仅预览 · 检测不可用", "warn")
+                elif is_fall:
+                    self.ui.set_status("疑似跌倒", "warn")
+                else:
+                    self.ui.set_status("监护中", "ok")
+        elif self.camera_scan_complete:
+            if self.ui.snap_btn.isEnabled() or self.ui.video_label.text() != "等待视频信号":
+                self.ui.video_label.setText("等待视频信号")
+                self.ui.fps_label.setText("帧率 —")
+                self.ui.source_label.setText("请在设备与设置中检查视频源")
+                self.ui.snap_btn.setEnabled(False)
+            if not self.alert_state:
+                self.ui.set_status("暂无视频信号", "idle")
 
     def process_emergency_alert(self, frame):
-        self.ui.status_label.setText("Emergency alert sent")
+        self.alert_state = "alarm"
+        self.ui.set_status("已确认险情", "alarm")
         self.log.alert("Voice confirmation marked this event as an emergency.")
         self.send_alert_email(frame)
 
     def trigger_local_alarm(self):
-        self.ui.status_label.setText("Possible fall detected, confirming by voice...")
-        self.ui.status_label.setStyleSheet(
-            "font-size:20pt; color:white; background:#d9534f; font-weight:bold; border-radius:14px; padding:14px;"
-        )
+        self.alert_state = "confirming"
+        self.ui.set_status("疑似跌倒 · 正在确认", "warn")
         self.hw.alert_with_voice(active=True)
         self.log.alert("Visual fall detection triggered local alarm.")
 
     def call_for_help(self):
-        if self.worker.is_interacting:
-            self.log.warn("Voice interaction is already in progress.")
+        if self.worker.is_interacting or self.worker.assistant is None:
             return
         self.log.info("Manual help check started.")
         self.worker.assistant.speak("We detected something unusual. Do you need help?")
@@ -157,10 +187,8 @@ class Controller(QMainWindow):
         self.is_fall_ongoing = False
         self.fall_start_time = None
         self.worker.fall_history.clear()
-        self.ui.status_label.setText("Monitoring")
-        self.ui.status_label.setStyleSheet(
-            "font-size:20pt; font-weight:bold; color:#11111b; background:#a6e3a1; border-radius:14px; padding:14px;"
-        )
+        self.alert_state = None
+        self.update_preview()
         self.hw.alert_with_voice(active=False)
         self.log.success("System reset complete.")
 
@@ -182,8 +210,12 @@ class Controller(QMainWindow):
         email_text = self.ui.phone_edit.text().strip()
         if email_text and "@" in email_text:
             self._replace_contacts_from_text(email_text)
+            self.ui.contact_feedback.setText("联系人邮箱已更新。")
+            self.ui.contact_feedback.show()
             self.log.success("Emergency contact email updated.")
         else:
+            self.ui.contact_feedback.setText("请输入有效的联系人邮箱。")
+            self.ui.contact_feedback.show()
             self.log.error("Please enter at least one valid email address.")
 
     def send_test_email(self):
@@ -192,9 +224,14 @@ class Controller(QMainWindow):
             self._replace_contacts_from_text(current_email)
 
         if not self.contacts:
+            self.ui.contact_feedback.setText("请先填写联系人邮箱。")
+            self.ui.contact_feedback.show()
             self.log.error("Please add an emergency contact email first.")
             return
 
+        self.ui.contact_feedback.setText("正在发送测试邮件…")
+        self.ui.contact_feedback.show()
+        self.ui.contact_feedback.repaint()
         self.log.info("Sending test email...")
         has_enabled_contact = False
         all_success = True
@@ -220,30 +257,28 @@ class Controller(QMainWindow):
                     all_success = False
 
         if not has_enabled_contact:
-            self.log.error("No valid emergency email address is configured.")
+            self.ui.contact_feedback.setText("未配置有效的联系人邮箱。")
         elif all_success:
+            self.ui.contact_feedback.setText("测试邮件已发送。")
             self.log.success("All test emails were sent successfully.")
+        else:
+            self.ui.contact_feedback.setText("部分或全部测试邮件发送失败，请查看运行日志。")
 
     def refresh_cameras(self):
-        self.ui.cam_selector.blockSignals(True)
-        self.ui.cam_selector.clear()
-        valid = []
-        backend = cv2.CAP_DSHOW if self.os_type == "Windows" else cv2.CAP_V4L2
-        for index in range(3):
-            cap = cv2.VideoCapture(index, backend)
-            if cap.isOpened():
-                valid.append(index)
-            cap.release()
+        self.ui.ref_btn.setEnabled(False)
+        self.worker.scan_requested = True
 
-        self.available_cams = valid
-        self.ui.cam_selector.addItems([f"Device {index}" for index in valid])
-        if valid:
-            self.ui.cam_selector.setCurrentIndex(0)
-            self.worker.request_camera_switch(valid[0])
-            self.log.info(f"Detected {len(valid)} camera(s).")
-        else:
-            self.log.warn("No camera detected. You can still import a local test video.")
-        self.ui.cam_selector.blockSignals(False)
+    def update_camera_list(self, available, selected):
+        selector = self.ui.cam_selector
+        selector.blockSignals(True)
+        selector.clear()
+        self.available_cams = available
+        self.camera_scan_complete = True
+        selector.setPlaceholderText("选择摄像头" if available else "未发现摄像头")
+        selector.addItems([f"摄像头 {index + 1}" for index in available])
+        selector.setCurrentIndex(available.index(selected) if selected in available else -1)
+        selector.blockSignals(False)
+        self.ui.ref_btn.setEnabled(True)
 
     def change_camera(self, index):
         if 0 <= index < len(self.available_cams):
@@ -252,19 +287,21 @@ class Controller(QMainWindow):
     def import_test_video(self):
         file_path, _ = QFileDialog.getOpenFileName(
             self,
-            "Select local test video",
+            "选择测试视频",
             "",
             "Video Files (*.mp4 *.avi *.mov *.mkv *.flv *.wmv)",
         )
         if file_path:
+            self.ui.cam_selector.setCurrentIndex(-1)
             self.worker.request_video_file(file_path)
+            self.ui.navigation.button(0).click()
             self.log.info(f"Switched to local video: {os.path.basename(file_path)}")
 
     def save_snapshot(self, prefix):
         folder = resource_path("records")
         os.makedirs(folder, exist_ok=True)
         file_path = os.path.join(folder, f"{prefix}_{time.strftime('%H%M%S')}.jpg")
-        if self.ui.video_label.pixmap():
+        if not self.ui.video_label.pixmap().isNull():
             self.ui.video_label.pixmap().save(file_path)
             self.log.info(f"Snapshot saved: {os.path.basename(file_path)}")
 
@@ -279,6 +316,7 @@ class Controller(QMainWindow):
             subprocess.run(["xdg-open", folder], check=False)
 
     def closeEvent(self, event):
+        self.preview_timer.stop()
         self.worker.stop()
         self.hw.close()
         event.accept()
@@ -288,11 +326,6 @@ if __name__ == "__main__":
     ensure_runtime_dirs("records", "temp", "models")
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-
-    if SetupDialog.needs_setup():
-        dialog = SetupDialog()
-        if dialog.exec() == QDialog.Rejected:
-            sys.exit(0)
 
     window = Controller()
     window.show()

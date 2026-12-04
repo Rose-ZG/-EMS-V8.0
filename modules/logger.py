@@ -1,6 +1,7 @@
 #日志模块
 import sys
 from datetime import datetime
+from html import escape
 from PySide6.QtCore import QObject, Signal
 
 
@@ -29,15 +30,15 @@ class Logger:
         "WARN":    "#e0af68",   # 金黄 — 警告
         "INFO":    "#a0d2eb",   # 浅蓝 — 普通信息
         "ERROR":   "#f7768e",   # 红色 — 错误
-        "DEBUG":   "#6c7086",   # 灰色 — 调试
+        "DEBUG":   "#b9c8cb",   # 灰色 — 调试
     }
 
     def _emit(self, level: str, msg: str):
-        color = self.COLORS.get(level, "#c0caf5")
+        color = self.COLORS.get(level, "#edf6f7")
         ts = datetime.now().strftime("%H:%M:%S")
-        html = f'<span style="color:#565f89">[{ts}]</span> ' \
+        html = f'<span style="color:#a6c2c6">[{ts}]</span> ' \
                f'<span style="color:{color};font-weight:bold">[{level}]</span> ' \
-               f'<span style="color:#c0caf5">{msg}</span>'
+               f'<span style="color:#edf6f7">{escape(msg)}</span>'
         self.signal.message.emit(html)
 
     def voice(self, msg: str):

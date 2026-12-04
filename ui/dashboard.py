@@ -1,174 +1,395 @@
 import os
-from PySide6.QtWidgets import *
-from PySide6.QtGui import QPixmap
-from PySide6.QtCore import Qt
+import re
+
+from PySide6.QtCore import QPointF, QRectF, QSettings, Qt
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (
+    QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
+    QTextEdit, QVBoxLayout, QWidget,
+)
+
+
+from modules._resource import resource_path
+
+
+STYLE = """
+QWidget#dashboard { background: #edf2f1; color: #142d30; }
+QWidget { color: #142d30; font-size: 18px; }
+QFrame#sidebar { background: #102e32; border-radius: 20px; }
+QFrame#card { background: #ffffff; border: 1px solid #d7e3e1; border-radius: 18px; }
+QLabel#brand { color: white; font-size: 25px; font-weight: bold; }
+QLabel#sidebarCaption { color: #bdd7d3; }
+QLabel#heading { font-size: 32px; font-weight: bold; }
+QLabel#section { font-size: 22px; font-weight: bold; }
+QLabel#muted { color: #344f52; }
+QLabel#video { background: #10282d; border-radius: 14px; color: #dfedeb; font-size: 21px; }
+QPushButton, QComboBox, QLineEdit {
+    background: #f5f8f7; border: 1px solid #bacdca; border-radius: 9px;
+    min-height: 44px; padding: 0 13px;
+}
+QPushButton { font-weight: bold; }
+QPushButton:hover { background: #e2efec; }
+QPushButton:focus, QComboBox:focus, QLineEdit:focus { border: 2px solid #168173; }
+QPushButton:disabled { color: #425b5c; background: #e9efee; }
+QPushButton[nav="true"] { color: #e1efed; background: transparent; border-color: transparent; text-align: left; padding: 0 7px; }
+QPushButton[nav="true"]:hover, QPushButton[nav="true"]:checked { background: #245356; color: white; }
+QPushButton[nav="true"]:focus { border: 2px solid #87d6c4; }
+QPushButton#primary { background: #11685a; color: white; min-height: 54px; font-size: 18px; }
+QPushButton#primary:hover { background: #0e574c; }
+QPushButton#primary:disabled { background: #e9efee; color: #425b5c; }
+QPushButton#reset { color: #8b302c; min-height: 54px; font-size: 18px; }
+QLabel#status { font-weight: bold; font-size: 22px; padding: 14px; border-radius: 10px; border-left: 5px solid #527071; }
+QLabel#source { color: #344f52; background: #e8efef; border-radius: 8px; padding: 8px 12px; }
+QScrollArea, QWidget#settingsContent { background: transparent; }
+QComboBox QAbstractItemView { background: #ffffff; color: #142d30; selection-background-color: #11685a; selection-color: #fff; }
+QComboBox#themePicker { min-width: 120px; }
+QLineEdit { selection-background-color: #245356; selection-color: #fff; }
+QTextEdit#activityLog { background: #10282d; color: #dfedeb; padding: 12px; }
+QFrame#divider { background: #416263; max-height: 1px; }
+QLabel#status[tone="idle"] { background: #e8efef; color: #27494c; }
+QLabel#status[tone="ok"] { background: #d9f0e7; color: #105346; border-left-color: #168173; }
+QLabel#status[tone="warn"] { background: #fff0d2; color: #704409; border-left-color: #9c630d; }
+QLabel#status[tone="alarm"] { background: #fbe2df; color: #862b29; border-left-color: #ae423c; }
+QTextEdit { background: #f5f8f7; border: 1px solid #d7e3e1; border-radius: 10px; padding: 8px; }
+QSlider { min-height: 44px; }
+QSlider::groove:horizontal { background: #c4d7d4; height: 6px; border-radius: 3px; }
+QSlider::handle:horizontal { background: #11685a; width: 24px; margin: -9px 0; border-radius: 12px; }
+QSlider:focus { border: 2px solid #168173; border-radius: 8px; }
+"""
+
+
+THEMES = {
+    "day": ("清晨", {}),
+    "night": ("夜幕", {
+        "#edf2f1": "#101d25", "#142d30": "#eff7f8", "#ffffff": "#1b303b",
+        "#d7e3e1": "#45606b", "#102e32": "#142833", "#344f52": "#c2d6db",
+        "#f5f8f7": "#253e4a", "#bacdca": "#68818b", "#e2efec": "#315362",
+        "#425b5c": "#b8cbd0", "#e9efee": "#253945", "#e8efef": "#294452",
+        "#27494c": "#e0eef0", "#d9f0e7": "#174739", "#105346": "#b4f2d9",
+        "#fff0d2": "#533a17", "#704409": "#ffe2aa", "#fbe2df": "#542b32",
+        "#862b29": "#ffd7d9", "#8b302c": "#ffc6c6", "#168173": "#69cbb3",
+        "#c4d7d4": "#67888b",
+    }),
+    "contrast": ("高对比", {
+        "#edf2f1": "#ffffff", "#142d30": "#111111", "#102e32": "#101010",
+        "#d7e3e1": "#616161", "#bdd7d3": "#ffffff", "#344f52": "#252525",
+        "#bacdca": "#505050", "#f5f8f7": "#ffffff", "#11685a": "#005747",
+        "#168173": "#007466", "#c4d7d4": "#767676",
+    }),
+}
+
+
+def label(text, name=""):
+    widget = QLabel(text)
+    widget.setObjectName(name)
+    return widget
+
+
+def card(spacing=12):
+    frame = QFrame()
+    frame.setObjectName("card")
+    layout = QVBoxLayout(frame)
+    layout.setContentsMargins(18, 17, 18, 17)
+    layout.setSpacing(spacing)
+    return frame, layout
+
+
+def navigation_icon(page):
+    icon = QPixmap(36, 36)
+    icon.setDevicePixelRatio(2)
+    icon.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(icon)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor("#d3eee8"))
+    pen.setWidthF(1.4)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+    if page == 0:
+        painter.drawRoundedRect(QRectF(1.5, 2.5, 15, 11), 2, 2)
+        painter.drawLine(QPointF(5.5, 16), QPointF(12.5, 16))
+    elif page == 1:
+        painter.drawRoundedRect(QRectF(3.5, 1.5, 11, 15), 2, 2)
+        for y in (6, 9, 12):
+            painter.drawLine(QPointF(6.5, y), QPointF(11.5, y))
+    elif page == 2:
+        for y, x in ((4, 6), (9, 12), (14, 8)):
+            painter.drawLine(QPointF(2, y), QPointF(16, y))
+            painter.drawLine(QPointF(x, y - 2), QPointF(x, y + 2))
+    else:
+        painter.drawRoundedRect(QRectF(2, 3.5, 14, 12.5), 2, 2)
+        painter.drawLine(QPointF(5.5, 2), QPointF(5.5, 5))
+        painter.drawLine(QPointF(12.5, 2), QPointF(12.5, 5))
+        painter.drawLine(QPointF(2, 7.5), QPointF(16, 7.5))
+    painter.end()
+    return QIcon(icon)
+
+
+class VideoLabel(QLabel):
+    def paintEvent(self, event):
+        frame = self.pixmap()
+        if frame.isNull():
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), Qt.GlobalColor.black)
+        size = frame.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        target = self.rect()
+        target.setSize(size)
+        target.moveCenter(self.rect().center())
+        painter.drawPixmap(target, frame)
+
 
 class MainDashboard(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.init_ui()
+        self.setObjectName("dashboard")
+        self.apply_readable_font()
+        self.preferences = QSettings("EMS", "Desktop")
+        root = QHBoxLayout(self)
+        root.setContentsMargins(18, 18, 18, 18)
+        root.setSpacing(18)
 
-    def init_ui(self):
-        self.setStyleSheet("""
-            QWidget { background-color: #1a1a2e; color: #e0e0e0; font-family: "Microsoft YaHei", "PingFang SC"; font-size: 14px; }
-            QLabel { color: #d1d1e9; background: transparent; }
-            QPushButton { background-color: #2d2d44; border: 1px solid #3d3d5c; padding: 10px 18px; border-radius: 8px; min-height: 32px; font-weight: bold; color: #f0f0ff; }
-            QPushButton:hover { background-color: #3e3e5e; border-color: #5a5a8a; }
-            QPushButton:pressed { background-color: #4a4a6a; }
-            QPushButton#action_btn { background-color: #7aa2f7; border: none; color: #1a1a2e; }
-            QPushButton#action_btn:hover { background-color: #96b9fc; }
-            QComboBox { background: #2d2d44; border: 1px solid #3d3d5c; padding: 6px 10px; border-radius: 6px; min-height: 30px; color: #f0f0ff; }
-            QComboBox::drop-down { border: none; }
-            QSlider::groove:horizontal { height: 6px; background: #2d2d44; border-radius: 3px; }
-            QSlider::handle:horizontal { background: #7aa2f7; border-radius: 8px; width: 18px; margin: -6px 0; }
-            QGroupBox { border: 1px solid #3d3d5c; border-radius: 12px; margin-top: 20px; padding-top: 20px; font-weight: bold; color: #c0caf5; background-color: #21213a; }
-            QGroupBox::title { subcontrol-origin: margin; left: 18px; padding: 0 10px; color: #9ece6a; font-size: 15px; }
-            QTextEdit { background: #16162a; border: 1px solid #3d3d5c; border-radius: 8px; padding: 10px; font-family: "Consolas", monospace; font-size: 12px; color: #c0caf5; }
-        """)
+        rail = QFrame()
+        rail.setObjectName("sidebar")
+        rail.setFixedWidth(174)
+        nav = QVBoxLayout(rail)
+        nav.setContentsMargins(16, 22, 16, 20)
+        nav.setSpacing(10)
+        brand = QHBoxLayout()
+        mark = label("")
+        logo = QPixmap(resource_path("assets/ems-logo.png"))
+        mark.setPixmap(logo.scaled(44, 44, Qt.AspectRatioMode.KeepAspectRatio,
+                                  Qt.TransformationMode.SmoothTransformation))
+        brand.addWidget(mark)
+        brand.addWidget(label("EMS", "brand"), 1)
+        nav.addLayout(brand)
+        nav.addWidget(label("居家守护", "sidebarCaption"))
+        divider = QFrame()
+        divider.setObjectName("divider")
+        divider.setFixedHeight(1)
+        nav.addSpacing(6)
+        nav.addWidget(divider)
+        nav.addSpacing(6)
+        root.addWidget(rail)
 
-        main_layout = QHBoxLayout(self)
-        main_layout.setSpacing(28)
-        main_layout.setContentsMargins(28, 28, 28, 28)
+        content = QVBoxLayout()
+        content.setContentsMargins(0, 3, 0, 0)
+        content.setSpacing(12)
+        root.addLayout(content, 1)
+        self.title = label("", "heading")
+        header = QHBoxLayout()
+        header.addWidget(self.title, 1)
+        theme_label = label("主题", "muted")
+        self.theme_picker = QComboBox()
+        self.theme_picker.setObjectName("themePicker")
+        self.theme_picker.setAccessibleName("界面主题")
+        for key, (title, _) in THEMES.items():
+            self.theme_picker.addItem(title, key)
+        theme_label.setBuddy(self.theme_picker)
+        header.addWidget(theme_label)
+        header.addWidget(self.theme_picker)
+        content.addLayout(header)
+        self.pages = QStackedWidget()
+        content.addWidget(self.pages, 1)
+        self.navigation = QButtonGroup(self)
 
-        # ---------- 左侧视频区 ----------
-        left_container = QVBoxLayout()
-        left_container.setSpacing(14)
+        pages = (
+            ("监护首页", self.monitor_page()),
+            ("事件记录", self.records_page()),
+            ("设备与设置", self.settings_page()),
+            ("照护计划", self.plans_page()),
+        )
+        for index, (title, page) in enumerate(pages):
+            self.pages.addWidget(page)
+            button = QPushButton(navigation_icon(index), title)
+            button.setProperty("nav", True)
+            button.setCheckable(True)
+            self.navigation.addButton(button, index)
+            nav.addWidget(button)
+        nav.addStretch()
+        nav.addWidget(label("画面在本机分析", "sidebarCaption"))
+        self.navigation.idClicked.connect(self.pages.setCurrentIndex)
+        self.pages.currentChanged.connect(lambda index: self.title.setText(pages[index][0]))
+        self.navigation.button(0).setChecked(True)
+        self.title.setText(pages[0][0])
+        saved_theme = self.preferences.value("theme", "day", type=str)
+        self.theme_picker.setCurrentIndex(max(0, self.theme_picker.findData(saved_theme)))
+        self.theme_picker.currentIndexChanged.connect(self.apply_theme)
+        self.apply_theme()
 
-        top_bar = QHBoxLayout()
-        top_bar.addWidget(QLabel("📹"))
-        top_bar.addWidget(QLabel("监控源选择:"))
-        self.cam_selector = QComboBox()
-        top_bar.addWidget(self.cam_selector, 1)
-        self.ref_btn = QPushButton("🔄 刷新设备")
-        top_bar.addWidget(self.ref_btn)
-        self.import_video_btn = QPushButton("📁 导入测试视频")
-        self.import_video_btn.setObjectName("import_video_btn")
-        self.import_video_btn.setStyleSheet(
-            "QPushButton#import_video_btn { background-color: #7c3aed; border: none; color: #f0f0ff; }"
-            "QPushButton#import_video_btn:hover { background-color: #9b5de5; }")
-        top_bar.addWidget(self.import_video_btn)
-        left_container.addLayout(top_bar)
+    def apply_readable_font(self):
+        families = ("Microsoft YaHei", "Noto Sans CJK SC", "PingFang SC")
+        if os.name == "nt" and not QFontDatabase.hasFamily(families[0]):
+            font_dir = os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts")
+            QFontDatabase.addApplicationFont(os.path.join(font_dir, "msyh.ttc"))
+            QFontDatabase.addApplicationFont(os.path.join(font_dir, "msyhbd.ttc"))
+        font = QFont(self.font())
+        font.setFamilies([family for family in families if QFontDatabase.hasFamily(family)]
+                         + [font.family()])
+        self.setFont(font)
 
-        self.video_label = QLabel("等待摄像头连接...")
-        self.video_label.setFixedSize(640, 480)
-        self.video_label.setStyleSheet(
-            "background-color: #0b0b1a; border: 3px solid #7aa2f7; border-radius: 18px; color: #8b8baa; font-size: 18px; font-weight: bold;")
-        self.video_label.setAlignment(Qt.AlignCenter)
-        left_container.addWidget(self.video_label, 0, Qt.AlignCenter)
+    def apply_theme(self, _index=None):
+        theme = self.theme_picker.currentData()
+        colors = THEMES[theme][1]
+        # Replace all palette colors in one pass so replacement values never cascade.
+        style = re.sub(r"#[0-9a-f]{6}(?![0-9a-f])", lambda match: colors.get(match[0], match[0]), STYLE)
+        if theme == "contrast":
+            style = style.replace("font-size: 18px", "font-size: 20px")
+        self.setStyleSheet(style)
+        self.preferences.setValue("theme", theme)
 
-        info_bar = QHBoxLayout()
-        self.fps_label = QLabel("FPS: 0.0")
-        self.fps_label.setStyleSheet("color: #a3b8cc; font-weight: bold; font-size: 15px;")
-        self.snap_btn = QPushButton("📷 抓拍记录")
-        self.open_btn = QPushButton("📁 记录回溯")
-        info_bar.addWidget(self.fps_label)
-        info_bar.addStretch()
-        info_bar.addWidget(self.snap_btn)
-        info_bar.addWidget(self.open_btn)
-        left_container.addLayout(info_bar)
+    def monitor_page(self):
+        page = QWidget()
+        layout = QHBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(14)
 
-        main_layout.addLayout(left_container, 5)
+        preview, preview_layout = card()
+        header = QHBoxLayout()
+        header.addWidget(label("实时画面", "section"))
+        header.addStretch()
+        self.fps_label = label("帧率 —", "muted")
+        header.addWidget(self.fps_label)
+        preview_layout.addLayout(header)
+        self.video_label = VideoLabel("正在启动监护…")
+        self.video_label.setObjectName("video")
+        self.video_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.video_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        self.video_label.setMinimumHeight(250)
+        preview_layout.addWidget(self.video_label, 1)
+        self.source_label = label("等待视频源", "source")
+        preview_layout.addWidget(self.source_label)
+        layout.addWidget(preview, 1)
 
-        # ---------- 右侧控制区 ----------
-        right_container = QVBoxLayout()
-        right_container.setSpacing(20)
+        actions, action_layout = card()
+        actions.setFixedWidth(276)
+        action_layout.addWidget(label("当前状态", "section"))
+        self.status_label = label("", "status")
+        self.status_label.setWordWrap(True)
+        action_layout.addWidget(self.status_label)
+        self.set_status("正在启动", "idle")
+        action_layout.addSpacing(10)
+        action_layout.addWidget(label("常用操作", "section"))
+        self.call_btn = QPushButton("语音询问")
+        self.call_btn.setObjectName("primary")
+        self.call_btn.setEnabled(False)
+        action_layout.addWidget(self.call_btn)
+        hint = label("询问老人是否需要帮助。", "muted")
+        hint.setWordWrap(True)
+        action_layout.addWidget(hint)
+        self.snap_btn = QPushButton("保存当前画面")
+        self.snap_btn.setEnabled(False)
+        action_layout.addWidget(self.snap_btn)
+        action_layout.addStretch()
+        self.reset_btn = QPushButton("解除警报")
+        self.reset_btn.setObjectName("reset")
+        action_layout.addWidget(self.reset_btn)
+        layout.addWidget(actions)
+        return page
 
-        # 程序 Logo
-        self.logo_label = QLabel()
-        try:
-            from modules._resource import resource_path
-            logo_path = resource_path("assets/[EMS].png")
-        except Exception:
-            logo_path = ""
-        if os.path.exists(logo_path):
-            pix = QPixmap(logo_path).scaledToWidth(220, Qt.SmoothTransformation)
-            self.logo_label.setPixmap(pix)
-            self.logo_label.setAlignment(Qt.AlignCenter)
-            right_container.addWidget(self.logo_label)
-
-        self.status_label = QLabel("🟢 系统实时监控中")
-        self.status_label.setAlignment(Qt.AlignCenter)
-        self.status_label.setStyleSheet(
-            "font-size: 22pt; font-weight: bold; color: #1a1a2e; background-color: #9ece6a; border-radius: 14px; padding: 16px; margin-bottom: 6px;")
-        right_container.addWidget(self.status_label)
-
-        self.cfg_group = QGroupBox("⚙️ AI 参数动态调优")
-        cfg_lay = QVBoxLayout(self.cfg_group)
-
-        sens_layout = QHBoxLayout()
-        sens_layout.addWidget(QLabel("跌倒判定灵敏度:"))
-        self.t_value_label = QLabel("60")
-        self.t_value_label.setStyleSheet("color: #7aa2f7; font-weight: bold;")
-        sens_layout.addWidget(self.t_value_label)
-        cfg_lay.addLayout(sens_layout)
-
-        self.t_slider = QSlider(Qt.Horizontal)
-        self.t_slider.setRange(30, 90)
-        self.t_slider.setValue(60)
-        self.t_slider.valueChanged.connect(lambda v: self.t_value_label.setText(str(v)))
-        cfg_lay.addWidget(self.t_slider)
-
-        conf_layout = QHBoxLayout()
-        conf_layout.addWidget(QLabel("AI 检测置信度阈值:"))
-        self.c_value_label = QLabel("50")
-        self.c_value_label.setStyleSheet("color: #7aa2f7; font-weight: bold;")
-        conf_layout.addWidget(self.c_value_label)
-        cfg_lay.addLayout(conf_layout)
-
-        self.c_slider = QSlider(Qt.Horizontal)
-        self.c_slider.setRange(10, 90)
-        self.c_slider.setValue(50)
-        self.c_slider.valueChanged.connect(lambda v: self.c_value_label.setText(str(v)))
-        cfg_lay.addWidget(self.c_slider)
-        right_container.addWidget(self.cfg_group)
-
-        self.call_btn = QPushButton("🔄 重复呼叫")
-        self.call_btn.setObjectName("call_btn")
-        self.call_btn.setStyleSheet(
-            "QPushButton#call_btn { height: 55px; background-color: #fab387; color: #1a1a2e; font-weight: bold; font-size: 16pt; border-radius: 12px; border: none; } QPushButton#call_btn:hover { background-color: #f9e2af; }")
-        right_container.addWidget(self.call_btn)
-
-        log_label = QLabel("📋 系统运行日志:")
-        right_container.addWidget(log_label)
+    def records_page(self):
+        page, layout = card()
+        header = QHBoxLayout()
+        header.addWidget(label("运行日志", "section"))
+        header.addStretch()
+        self.open_btn = QPushButton("打开抓拍文件夹")
+        header.addWidget(self.open_btn)
+        layout.addLayout(header)
         self.log_box = QTextEdit()
+        self.log_box.setObjectName("activityLog")
         self.log_box.setReadOnly(True)
-        self.log_box.setMaximumHeight(250)
-        right_container.addWidget(self.log_box)
+        self.log_box.document().setMaximumBlockCount(300)
+        layout.addWidget(self.log_box, 1)
+        return page
 
-        contact_group = QGroupBox("📞 紧急联系人")
-        contact_layout = QVBoxLayout(contact_group)
-        phone_layout = QHBoxLayout()
-        phone_layout.addWidget(QLabel("E-Mail地址:"))
+    def settings_page(self):
+        inner = QWidget()
+        inner.setObjectName("settingsContent")
+        layout = QVBoxLayout(inner)
+        layout.setContentsMargins(0, 0, 4, 0)
+        layout.setSpacing(12)
+        devices, device_layout = card()
+        device_layout.addWidget(label("视频源", "section"))
+        row = QHBoxLayout()
+        self.cam_selector = QComboBox()
+        self.cam_selector.setAccessibleName("选择摄像头")
+        self.cam_selector.setPlaceholderText("等待检测摄像头")
+        self.ref_btn = QPushButton("刷新摄像头")
+        self.import_video_btn = QPushButton("导入测试视频")
+        row.addWidget(self.cam_selector, 1)
+        row.addWidget(self.ref_btn)
+        row.addWidget(self.import_video_btn)
+        device_layout.addLayout(row)
+        layout.addWidget(devices)
+
+        contacts, contact_layout = card()
+        contact_layout.addWidget(label("紧急联系人", "section"))
+        row = QHBoxLayout()
         self.phone_edit = QLineEdit()
-        self.phone_edit.setPlaceholderText("输入紧急联系人邮箱地址，如:xxxxxxxxxx@xx.com")
-        phone_layout.addWidget(self.phone_edit)
-        self.save_phone_btn = QPushButton("保存")
-        phone_layout.addWidget(self.save_phone_btn)
-        contact_layout.addLayout(phone_layout)
+        self.phone_edit.setAccessibleName("紧急联系人邮箱")
+        self.phone_edit.setPlaceholderText("邮箱地址，多个地址用英文逗号分隔")
+        self.save_phone_btn = QPushButton("保存邮箱")
+        self.test_email_btn = QPushButton("发送测试邮件")
+        contact_layout.addWidget(self.phone_edit)
+        row.addStretch()
+        row.addWidget(self.save_phone_btn)
+        row.addWidget(self.test_email_btn)
+        contact_layout.addLayout(row)
+        self.contact_feedback = label("", "muted")
+        self.contact_feedback.setWordWrap(True)
+        self.contact_feedback.hide()
+        contact_layout.addWidget(self.contact_feedback)
+        layout.addWidget(contacts)
 
-        # 添加测试邮件按钮
-        test_btn_layout = QHBoxLayout()
-        self.test_email_btn = QPushButton("📧 发送测试邮件")
-        self.test_email_btn.setObjectName("test_email_btn")
-        self.test_email_btn.setStyleSheet(
-            "QPushButton#test_email_btn { background-color: #7aa2f7; border: none; color: #1a1a2e; font-weight: bold; }"
-            "QPushButton#test_email_btn:hover { background-color: #96b9fc; }")
-        test_btn_layout.addWidget(self.test_email_btn)
-        contact_layout.addLayout(test_btn_layout)
+        advanced, advanced_layout = card()
+        advanced_layout.addWidget(label("跌倒检测参数", "section"))
+        self.t_slider = self.add_slider(advanced_layout, "跌倒判定灵敏度", 30, 90, 60)
+        self.c_slider = self.add_slider(advanced_layout, "检测置信度阈值", 10, 90, 50)
+        layout.addWidget(advanced)
+        layout.addStretch()
 
-        right_container.addWidget(contact_group)
+        scroll = QScrollArea()
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(inner)
+        return scroll
 
-        self.reset_btn = QPushButton("🚨 警报解除 / 硬件初始化")
-        self.reset_btn.setObjectName("reset_btn")
-        self.reset_btn.setStyleSheet(
-            "QPushButton#reset_btn { height: 60px; background-color: #f7768e; color: #1a1a2e; font-weight: bold; font-size: 16pt; border-radius: 12px; border: none; } QPushButton#reset_btn:hover { background-color: #ff9aa2; }")
-        right_container.addWidget(self.reset_btn)
+    def plans_page(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(label("规划中 · 功能预览", "muted"))
+        for title, description in (
+            ("服药提醒", "设置用药时间，并记录老人是否已确认。"),
+            ("家属协同", "邀请家人共同接收通知，查看事件处理进度。"),
+            ("设备自检", "检查摄像头、麦克风和声光报警器的连接状态。"),
+        ):
+            frame, body = card()
+            body.addWidget(label(title, "section"))
+            body.addWidget(label(description, "muted"))
+            layout.addWidget(frame)
+        layout.addStretch()
+        return page
 
-        main_layout.addLayout(right_container, 3)
+    def add_slider(self, layout, title, minimum, maximum, default):
+        value = label(f"{title}  {default}", "muted")
+        slider = QSlider(Qt.Orientation.Horizontal)
+        slider.setAccessibleName(title)
+        slider.setRange(minimum, maximum)
+        slider.setValue(default)
+        slider.valueChanged.connect(lambda current: value.setText(f"{title}  {current}"))
+        layout.addWidget(value)
+        layout.addWidget(slider)
+        return slider
 
-    def append_log_html(self, html: str):
-        """支持 HTML 彩色日志"""
+    def set_status(self, text, tone):
+        if self.status_label.text() == text:
+            return
+        self.status_label.setText(text)
+        self.status_label.setProperty("tone", tone)
+        self.status_label.style().unpolish(self.status_label)
+        self.status_label.style().polish(self.status_label)
+
+    def append_log_html(self, html):
         self.log_box.append(html)
-        # 自动滚到底部
-        sb = self.log_box.verticalScrollBar()
-        sb.setValue(sb.maximum())

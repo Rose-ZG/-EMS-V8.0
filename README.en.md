@@ -1,5 +1,7 @@
 # Elder Monitor System v8.0
 
+<img src="assets/ems-logo.png" alt="EMS brand mark" width="144">
+
 An AI YOLOv8 Pose-Based Elderly Monitoring System with Voice Interaction
 
 ## Project Overview
@@ -12,9 +14,19 @@ Elder Monitor System is an intelligent monitoring solution designed for nursing 
 - **Voice Interaction Confirmation**: Upon fall detection, uses TTS (Text-to-Speech) to ask the elderly, and Whisper for speech recognition to understand responses
 - **Email Alerts**: After confirming help is needed, automatically sends an email with fall scene screenshot to emergency contacts
 - **Real-Time Video Monitoring**: Supports multi-camera switching and displays live video feeds with frame rate information
-- **Screenshot Capture**: Unified storage in `images/` folder for post-event review and analysis
+- **Screenshot Capture**: Unified storage in the `records/` folder for post-event review and analysis
 - **Log Recording**: Comprehensive logging of system status and alert events
 - **Hardware Integration**: Support for serial port control of external alert devices
+
+## Desktop App
+
+![EMS monitoring dashboard in the Night theme](assets/images/ems-desktop-night.png)
+
+Use the monitoring home page to view the live feed, check the current state, save a snapshot, or clear an alarm. The settings page handles video sources, emergency contacts, and detection thresholds. The care plan page previews features in development.
+
+Choose **Morning**, **Night**, or **High Contrast** using the theme picker in the upper-right corner. The app remembers your choice. On Windows, double-click `EMS.exe` from the project root after creating `.venv` and installing `requirements.txt` there. See the [Windows setup instructions](README.md#3-启动桌面端).
+
+See the [Linux / Jetson deployment guide](docs/linux-deployment.md) for device setup. To enable alert emails, copy [`.env.example`](.env.example) to `.env` and fill in your local SMTP settings.
 
 ## Technology Stack
 

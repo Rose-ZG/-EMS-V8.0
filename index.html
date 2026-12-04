@@ -540,7 +540,7 @@
     <h1>极速感知，温情守护<span class="typing-cursor"></span></h1>
     <!-- AI 动画放在标题下方 -->
     <div class="hero-lottie">
-        <div class="lottie-anim" data-lottie="./LottieFiles/de659c82-6415-11ef-9c18-5fcff583997e.json"></div>
+        <div class="lottie-anim" data-lottie="./assets/web/animations/de659c82-6415-11ef-9c18-5fcff583997e.json"></div>
     </div>
     <p class="tagline">基于边缘AI与轻量化 YOLOv8n-Pose 的高精度跌倒监测终端。专为独居长者设计，独创「毫秒级视觉识别 + 适老化自然语义交互」双重过滤机制，在保障隐私的同时，重塑居家养老的安全标准。</p>
     <div class="hero-btns">
@@ -581,21 +581,21 @@
             <div class="radar-pulse"></div>
             <div class="radar-dot"></div>
             <div class="card-lottie-icon">
-                <div class="lottie-anim" data-lottie="./LottieFiles/6586b832-1173-11ee-8478-cf7707f83ed8.json"></div>
+                <div class="lottie-anim" data-lottie="./assets/web/animations/6586b832-1173-11ee-8478-cf7707f83ed8.json"></div>
             </div>
             <h3>🏃 毫秒级姿态解析</h3>
             <p>基于轻量化 YOLOv8-Pose 模型，实时提取人体 17 处骨骼关键点。独创「空间倾角 + 包围框宽高比」双重校验逻辑，在光照多变、遮挡等复杂场景下依然保持极高检出率。</p>
         </div>
         <div class="card">
             <div class="card-lottie-icon">
-                <div class="lottie-anim" data-lottie="./LottieFiles/fe807c20-1183-11ee-a7e0-738836ffd98a.json"></div>
+                <div class="lottie-anim" data-lottie="./assets/web/animations/fe807c20-1183-11ee-a7e0-738836ffd98a.json"></div>
             </div>
             <h3>🎙️ 适老化语义交互</h3>
             <p>搭载边缘端语音合成与识别模块。捕捉到疑似跌倒后，系统主动发起语音问询，通过自然语言解析判定长者真实风险状态，从根源上解决传统设备“误报率高”的痛点。</p>
         </div>
         <div class="card">
             <div class="card-lottie-icon">
-                <div class="lottie-anim" data-lottie="./LottieFiles/fba2e9be-a238-4b51-87e5-c5b6c846b7e9.json"></div>
+                <div class="lottie-anim" data-lottie="./assets/web/animations/fba2e9be-a238-4b51-87e5-c5b6c846b7e9.json"></div>
             </div>
             <h3>🚨 闭环式救援网络</h3>
             <p>构建云边协同的四维报警链路。毫秒级触发本地声光警示反馈，并无缝衔接发送 SOS E-Mail 到预设紧急联系人，内含跌倒者跌倒状态捕捉确保生命救援信息 100% 触达。</p>
@@ -668,11 +668,11 @@
         <div class="grid">
             <div style="text-align: center;">
                 <p class="stat-label">Precision-Recall 曲线</p>
-                <img src="assets/images/Results.png" alt="训练曲线" style="width: 100%; border-radius: 15px; margin-top: 15px; border: 1px solid rgba(122, 162, 247, 0.3);">
+                <img src="assets/results/training-curves.png" alt="训练曲线" style="width: 100%; border-radius: 15px; margin-top: 15px; border: 1px solid rgba(122, 162, 247, 0.3);">
             </div>
             <div style="text-align: center;">
                 <p class="stat-label">归一化混淆矩阵</p>
-                <img src="assets/images/confusion_matrix.png.png" alt="混淆矩阵" style="width: 100%; border-radius: 15px; margin-top: 15px; border: 1px solid rgba(122, 162, 247, 0.3);">
+                <img src="assets/results/confusion-matrix.png" alt="混淆矩阵" style="width: 100%; border-radius: 15px; margin-top: 15px; border: 1px solid rgba(122, 162, 247, 0.3);">
             </div>
         </div>
         <div style="margin-top: 40px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 30px;">
@@ -688,7 +688,7 @@
     <div class="card" style="border: 1px solid var(--primary-glow); overflow: hidden;">
         <!-- CC TV 动画作为角落装饰 -->
         <div class="card-lottie-corner">
-            <div class="lottie-anim" data-lottie="./LottieFiles/de2aa224-117a-11ee-af80-1fe1f5d070a7.json"
+            <div class="lottie-anim" data-lottie="./assets/web/animations/de2aa224-117a-11ee-af80-1fe1f5d070a7.json"
                 data-speed="0.8"></div>
         </div>
 
@@ -697,7 +697,7 @@
                 <h3 style="margin: 0; display: flex; align-items: center; gap: 10px;">
                     <span class="status-indicator">
                         <span class="pulse-dot-lottie">
-                            <div class="lottie-anim" data-lottie="./LottieFiles/6586b832-1173-11ee-8478-cf7707f83ed8.json"
+                            <div class="lottie-anim" data-lottie="./assets/web/animations/6586b832-1173-11ee-8478-cf7707f83ed8.json"
                                 data-speed="1.5"></div>
                         </span>
                     </span>
@@ -1001,7 +1001,7 @@
 
 <!-- ================= 背景音乐模块 ================= -->
 <audio id="bg-music" loop preload="auto">
-    <source src="BGM.mp3" type="audio/mp3">
+    <source src="assets/web/audio/background.mp3" type="audio/mp3">
 </audio>
 <button id="music-toggle" class="music-btn" title="播放/暂停背景音乐">
     <span class="music-icon">💿</span> BGM: <span id="music-status">OFF</span>

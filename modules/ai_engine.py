@@ -11,16 +11,10 @@ from PySide6.QtGui import QImage
 
 from modules._resource import resource_path
 from modules.logger import Logger
-from modules.voice_assistant import VoiceAssistant
-
-try:
-    from ultralytics import YOLO
-except ImportError:
-    YOLO = None
 
 
 class VideoWorker(QThread):
-    change_pixmap_signal = Signal(QImage, bool, float)
+    cameras_found = Signal(list, int)
     emergency_call_signal = Signal(np.ndarray)
     pre_alarm_signal = Signal()
     cancel_alarm_signal = Signal()
@@ -45,8 +39,12 @@ class VideoWorker(QThread):
         self.source_fps = None
         self._missing_model_logged = False
 
-        self.assistant = VoiceAssistant()
-        self.model = self._load_model(model_path)
+        self.assistant = None
+        self.model_path = model_path
+        self.model = None
+        self.scan_requested = True
+        self.latest_frame = None
+        self.last_preview_time = 0.0
 
     @staticmethod
     def _log(fn):
@@ -55,7 +53,9 @@ class VideoWorker(QThread):
             fn(logger)
 
     def _load_model(self, model_path=None):
-        if YOLO is None:
+        try:
+            from ultralytics import YOLO
+        except ImportError:
             self._log(lambda log: log.warn("ultralytics is not installed. AI detection is disabled."))
             return None
 
@@ -79,6 +79,28 @@ class VideoWorker(QThread):
             cap.set(cv2.CAP_PROP_FPS, 30)
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         return cap
+
+    def _scan_cameras(self):
+        self.scan_requested = False
+        if self.cap and not self.is_video_file:
+            self.cap.release()
+            self.cap = None
+
+        available = []
+        selected = -1
+        for index in dict.fromkeys((self.camera_id, 0, 1, 2)):
+            if not self.running:
+                break
+            camera = self._open_camera(index)
+            if camera.isOpened():
+                available.append(index)
+                if self.cap is None:
+                    self.cap = camera
+                    self.camera_id = selected = index
+                    continue
+            camera.release()
+
+        self.cameras_found.emit(sorted(available), selected)
 
     def _open_video_file(self, file_path):
         cap = cv2.VideoCapture(file_path)
@@ -108,7 +130,6 @@ class VideoWorker(QThread):
         else:
             self.camera_id = request
             self.cap = self._open_camera(request)
-        self._camera_request = None
 
     def get_fall_ratio(self):
         if not self.fall_history:
@@ -308,6 +329,11 @@ class VideoWorker(QThread):
 
     def _handle_emergency_impl(self, current_frame):
         self._log(lambda log: log.voice("Starting voice confirmation."))
+        if self.assistant is None:
+            self.emergency_call_signal.emit(current_frame)
+            self.fall_history.clear()
+            self.is_interacting = False
+            return
         self.assistant.speak("A possible fall was detected. Do you need help?")
         reply = self.assistant.record_and_transcribe(duration=3).strip().lower()
         self._log(lambda log: log.voice(f"Voice reply: {reply or '[empty]'}"))
@@ -357,13 +383,23 @@ class VideoWorker(QThread):
             return []
 
     def run(self):
-        if not self.cap:
-            self.cap = self._open_camera(self.camera_id)
-        previous_time = time.time()
+        try:
+            self.model = self._load_model(self.model_path)
+            from modules.voice_assistant import VoiceAssistant
+            if self.running:
+                self.assistant = VoiceAssistant()
+        except Exception as exc:
+            self._log(lambda log: log.error(f"Monitoring initialization failed: {exc}"))
+        previous_time = time.monotonic()
 
         while self.running:
+            if self.scan_requested:
+                self._scan_cameras()
+
             if self._camera_request is not None:
-                self._perform_camera_switch(self._camera_request)
+                request = self._camera_request
+                self._camera_request = None
+                self._perform_camera_switch(request)
 
             if not self.cap or not self.cap.isOpened():
                 self.msleep(30)
@@ -385,18 +421,29 @@ class VideoWorker(QThread):
             fall_score = self._fall_detection_logic(results) if results else 0.0
             self.fall_history.append(fall_score)
 
-            try:
-                annotated_frame = results[0].plot() if results else frame
-            except Exception:
-                annotated_frame = frame
+            current_time = time.monotonic()
+            needs_confirmation = (
+                not self.is_interacting and len(self.fall_history) >= 10
+                and self.get_fall_ratio() > 0.5
+            )
+            preview_due = current_time - self.last_preview_time >= 1 / 15
+            if needs_confirmation or preview_due:
+                try:
+                    annotated_frame = results[0].plot() if results else frame
+                except Exception:
+                    annotated_frame = frame
 
-            if not self.is_interacting and len(self.fall_history) >= 10:
-                if sum(self.fall_history) / len(self.fall_history) > 0.5:
+                if needs_confirmation:
                     self.is_interacting = True
                     self.pre_alarm_signal.emit()
-                    threading.Thread(target=self.handle_emergency, args=(annotated_frame,), daemon=True).start()
+                    threading.Thread(
+                        target=self.handle_emergency, args=(annotated_frame,), daemon=True
+                    ).start()
 
-            current_time = self._emit_frame(annotated_frame, previous_time, fall_score)
+                if preview_due:
+                    fps = 1.0 / (current_time - previous_time)
+                    self._publish_frame(annotated_frame, current_time, fall_score, fps)
+
             previous_time = current_time
 
             if self.is_video_file and self.source_fps:
@@ -410,15 +457,12 @@ class VideoWorker(QThread):
         if self.cap:
             self.cap.release()
 
-    def _emit_frame(self, frame, prev_time, fall_score):
+    def _publish_frame(self, frame, current_time, fall_score, fps):
         rgb_img = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        height, width, channels = rgb_img.shape
-        bytes_per_line = channels * width
-        qt_img = QImage(rgb_img.data, width, height, bytes_per_line, QImage.Format_RGB888)
-        current_time = time.time()
-        fps = 1.0 / (current_time - prev_time) if current_time > prev_time else 0.0
-        self.change_pixmap_signal.emit(qt_img, fall_score > 0.5, float(fps))
-        return current_time
+        height, width, _ = rgb_img.shape
+        image = QImage(rgb_img.data, width, height, rgb_img.strides[0], QImage.Format_RGB888)
+        self.latest_frame = (image.copy(), fall_score > 0.5, fps, current_time, self.is_video_file)
+        self.last_preview_time = current_time
 
     def stop(self):
         self.running = False
