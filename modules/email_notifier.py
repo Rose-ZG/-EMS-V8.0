@@ -5,6 +5,8 @@ from email.mime.text import MIMEText
 from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
 from email.header import Header
+from html import escape
+
 from modules.logger import Logger
 
 
@@ -16,59 +18,73 @@ def _elog(fn):
 
 class EmailNotifier:
     def __init__(self, smtp_config):
-        """
-        smtp_config: dict 包含 server, port, user, password
-        """
-        self.config = smtp_config
+        self.config = dict(smtp_config)
+        try:
+            port = int(self.config.get("port"))
+        except (TypeError, ValueError):
+            port = 0
+        self.config["port"] = port
+        self.configuration_error = None
+        if not 1 <= port <= 65535:
+            self.configuration_error = "SMTP 端口无效，请检查邮件配置。"
+        elif not all((self.config.get(key) or "").strip() for key in ("server", "user", "password")):
+            self.configuration_error = "SMTP 配置不完整，请检查服务器、账号和授权码。"
 
-    def send_fall_alert(self, receiver_email, frame, location="客厅"):
-        """发送包含截帧的告警邮件"""
-        if not receiver_email:
+    def send_fall_alert(
+        self, receiver_email, frame, location="客厅", *, test=False, occurred_at=None
+    ):
+        """向单个联系人发送告警或测试邮件，返回 SMTP 接收结果。"""
+        if not receiver_email or self.configuration_error:
             return False
 
-        #准备邮件对象
         msg = MIMEMultipart()
-        current_time = time.strftime('%Y-%m-%d %H:%M:%S')
-        msg['Subject'] = Header(f"【紧急警报】监测到老人跌倒 - {current_time}", 'utf-8')
-        #必须严格符合之前测试成功的 From 格式防止 550 错误
+        occurred_at = occurred_at or time.strftime('%Y-%m-%d %H:%M:%S')
+        subject = "【EMS 测试邮件】邮件通知检查" if test else "【紧急警报】检测到跌倒或求助"
+        msg['Subject'] = Header(f"{subject} - {occurred_at}", 'utf-8')
         msg['From'] = f"ElderMonitorSystem <{self.config['user']}>"
         msg['To'] = receiver_email
 
-        #邮件正文
-        body = f"""
-                <html>
-                <body>
-                    <h2 style="color: #d9534f;">⚠️ 监测到跌倒异常</h2>
-                    <p><b>告警时间：</b>{current_time}</p>
-                    <p><b>发生地点：</b>{location}</p>
-                    <p><b>系统状态：</b>已通过多帧确认逻辑验证，确认为真实跌倒或求助。</p>
-                    <p>请立即查看下方现场抓拍图：</p>
-                    <img src="cid:fall_image" style="width: 600px; border: 2px solid #333;">
-                </body>
-                </html>
-                """
+        image = None
+        try:
+            encoded, buffer = cv2.imencode('.jpg', frame)
+            if encoded:
+                image = MIMEImage(buffer.tobytes(), _subtype="jpeg")
+                image.add_header('Content-ID', '<ems_image>')
+                filename = "ems-test.jpg" if test else "fall.jpg"
+                image.add_header('Content-Disposition', 'attachment', filename=filename)
+        except cv2.error as exc:
+            _elog(lambda log: log.error(f"邮件图片处理失败: {exc}"))
+
+        if test:
+            body = f"<p>这是一封 EMS 通知测试邮件，无需采取行动。</p><p>测试时间：{occurred_at}</p>"
+        else:
+            body = (
+                "<h2>检测到跌倒或求助，请尽快核实现场情况。</h2>"
+                f"<p>告警时间：{occurred_at}</p><p>设备位置：{escape(location)}</p>"
+            )
+        if image is not None:
+            description = "测试图片" if test else "现场抓拍"
+            body += f'<img src="cid:ems_image" alt="{description}" style="max-width: 600px;">'
         msg.attach(MIMEText(body, 'html', 'utf-8'))
+        if image is not None:
+            msg.attach(image)
 
-        #处理图片截帧
+        server = None
         try:
-            # 将OpenCV的BGR图像转换为JPG格式
-            _, buffer = cv2.imencode('.jpg', frame)
-            image_data = buffer.tobytes()
-            img_mime = MIMEImage(image_data)
-            img_mime.add_header('Content-ID', '<fall_image>')
-            img_mime.add_header('Content-Disposition', 'attachment', filename=f"fall_{int(time.time())}.jpg")
-            msg.attach(img_mime)
-        except Exception as e:
-            _elog(lambda log: log.error(f"邮件图片处理失败: {e}"))
-
-        #执行发送
-        try:
-            server = smtplib.SMTP_SSL(self.config['server'], self.config['port'], timeout=15)
-            server.login(self.config['user'], self.config['password'])
-            server.sendmail(self.config['user'], [receiver_email], msg.as_string())
-            server.quit()
-            _elog(lambda log: log.success(f"告警邮件已发送至 {receiver_email}"))
-            return True
-        except Exception as e:
-            _elog(lambda log: log.error(f"邮件发送失败: {e}"))
+            server = smtplib.SMTP_SSL(self.config["server"], self.config["port"], timeout=15)
+            server.login(self.config["user"], self.config["password"])
+            refused = server.sendmail(self.config["user"], [receiver_email], msg.as_string())
+            if refused:
+                raise smtplib.SMTPRecipientsRefused(refused)
+        except (OSError, smtplib.SMTPException) as exc:
+            _elog(lambda log: log.error(f"邮件发送失败 ({receiver_email}): {exc}"))
             return False
+        finally:
+            if server is not None:
+                try:
+                    server.close()
+                except OSError as exc:
+                    _elog(lambda log: log.warn(f"关闭 SMTP 连接失败: {exc}"))
+
+        _elog(lambda log: log.success(f"邮件服务器已接收发往 {receiver_email} 的邮件"))
+        return True
