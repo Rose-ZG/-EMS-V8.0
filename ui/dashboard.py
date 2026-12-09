@@ -1,102 +1,104 @@
 import os
 from string import Template
 
-from PySide6.QtCore import QPointF, QRectF, QSettings, QSize, Qt
+from PySide6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, QSettings, QSize, Qt
 from PySide6.QtGui import (
     QColor, QFont, QFontDatabase, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF,
 )
 from PySide6.QtWidgets import (
-    QButtonGroup, QComboBox, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel,
+    QButtonGroup, QComboBox, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel,
     QLineEdit, QPushButton, QScrollArea, QSizePolicy, QSlider, QStackedWidget,
     QTextEdit, QVBoxLayout, QWidget,
 )
 
 
 from modules._resource import resource_path
+from ui.arc_navigation import ArcNavigation
 
 
 # One semantic palette per theme; STYLE refers to these names, never to raw colors.
 _BASE = {
     # window
-    "bg": "#eef3f2", "bg2": "#e1ebe9",
-    "text": "#12343a", "muted": "#587578",
+    "bg": "#f5f4f1", "bg2": "#f5f4f1",
+    "text": "#1d1d1f", "muted": "#626269",
     # sidebar
-    "sideTop": "#13393d", "sideBottom": "#0b2529",
-    "sideText": "#e9f4f2", "sideMuted": "#9fc7c0",
-    "divider": "#2b585c",
-    "navHover": "#18454a", "navActive": "#1f5559", "navActiveText": "#ffffff",
-    "navBar": "#62d9bb", "navFocus": "#87d6c4",
+    "sideTop": "#eae8e3", "sideBottom": "#eae8e3",
+    "sideText": "#1d1d1f", "sideMuted": "#626269",
+    "divider": "#d8d8dc",
+    "navHover": "#e2e2e7", "navActive": "#dcdce2", "navActiveText": "#1d1d1f",
+    "navBar": "#282827", "navFocus": "#282827",
     # surfaces
-    "card": "#ffffff", "cardBorder": "#dde8e6", "cardBorderWidth": "1px",
-    "accent": "#15806f", "accentSoft": "#e2f2ee", "accentText": "#0f5f52",
+    "card": "#ffffff", "cardBorder": "#e2e2e7", "cardBorderWidth": "1px",
+    "accent": "#282827", "accentSoft": "#eeede9", "accentText": "#282827",
     # buttons
-    "btn": "#ffffff", "btnText": "#173a40",
-    "btnBorder": "#c6d8d5", "btnBorderWidth": "1px",
-    "btnHover": "#eff7f5", "btnPressed": "#dcece8",
-    "btnDisabled": "#e9efee", "btnDisabledText": "#7d9597",
-    "primaryTop": "#1b917e", "primaryBottom": "#0f6a5c",
-    "primaryHoverTop": "#21a189", "primaryHoverBottom": "#127765",
-    "primaryText": "#ffffff", "primaryFocus": "#0a4a40",
+    "btn": "#f2f2f5", "btnText": "#1d1d1f",
+    "btnBorder": "#e5e5ea", "btnBorderWidth": "1px",
+    "btnHover": "#e8e8ed", "btnPressed": "#dcdce2",
+    "btnDisabled": "#f2f2f5", "btnDisabledText": "#85858c",
+    "primaryTop": "#282827", "primaryBottom": "#282827",
+    "primaryHoverTop": "#464643", "primaryHoverBottom": "#464643",
+    "primaryText": "#ffffff", "primaryFocus": "#62625e",
     "danger": "#b4372f", "dangerBorder": "#e7c0bb", "dangerHover": "#fdf1ef",
     # inputs
-    "inputBg": "#ffffff", "inputBorder": "#c6d8d5", "inputFocus": "#15806f",
+    "inputBg": "#fafafa", "inputBorder": "#d2d2d7", "inputFocus": "#282827",
     "onAccent": "#ffffff",
     # video & log
-    "videoTop": "#12292e", "videoBottom": "#0a1b1f",
-    "videoText": "#d7e8e5", "videoBorder": "#0d2226",
+    "videoTop": "#17181c", "videoBottom": "#17181c",
+    "videoText": "#c7c7cc", "videoBorder": "#17181c",
     "logBg": "#0f2529", "logText": "#dbe9e6", "logBorder": "#0b1e21",
     # status tones
-    "idleBg": "#e9f0ef", "idleText": "#2c4d50", "idleBar": "#6f8d8e",
-    "okBg": "#daf2e8", "okText": "#0f5144", "okBar": "#17907a",
-    "warnBg": "#fff1d6", "warnText": "#6f4509", "warnBar": "#c98616",
-    "alarmBg": "#fde4e1", "alarmText": "#8a2a26", "alarmBar": "#d0483f",
-    "sourceBg": "#eef3f2",
+    "idleBg": "#f2f2f5", "idleText": "#515158", "idleBar": "#85858c",
+    "okBg": "#edf7f0", "okText": "#216b3c", "okBar": "#2b8a4b",
+    "warnBg": "#fff5e5", "warnText": "#815300", "warnBar": "#b07500",
+    "alarmBg": "#fff0ee", "alarmText": "#a52a24", "alarmBar": "#cf362d",
+    "sourceBg": "#ffffff",
     # controls
-    "sliderGroove": "#d3e2df", "sliderFill": "#17907a",
-    "handle": "#ffffff", "handleHover": "#e6f5f1",
-    "scroll": "#b9cdc9", "scrollHover": "#8fb0aa",
-    "segBg": "#dde8e6", "segBorder": "#cfdedb", "segText": "#4d6b6e",
-    "segActive": "#ffffff", "segActiveText": "#0f5f52",
-    "shadow": "rgba(15, 52, 56, 0.12)",
+    "sliderGroove": "#e2e2e7", "sliderFill": "#282827",
+    "handle": "#ffffff", "handleHover": "#f5f4f1",
+    "scroll": "#c2c2c8", "scrollHover": "#9999a1",
+    "segBg": "#e7e7eb", "segBorder": "#e7e7eb", "segText": "#626269",
+    "segActive": "#ffffff", "segActiveText": "#1d1d1f",
+    "shadow": "none",
     # type
-    "font": "18px", "titleFont": "30px", "sectionFont": "21px",
-    "smallFont": "16px", "logFont": "16px",
+    "font": "16px", "titleFont": "28px", "sectionFont": "17px",
+    "smallFont": "13px", "logFont": "14px",
+    "controlHeight": "40px", "actionHeight": "46px",
 }
 
 THEMES = {
-    "day": ("清晨", _BASE),
-    "night": ("夜幕", dict(
+    "day": ("浅色", _BASE),
+    "night": ("深色", dict(
         _BASE,
-        bg="#0f1b22", bg2="#0a1419", text="#e9f3f4", muted="#9db6bc",
-        sideTop="#15323c", sideBottom="#0e232b",
-        sideText="#e6f1f2", sideMuted="#8fb1b7", divider="#27505b",
-        navHover="#1b3d48", navActive="#214a56", navActiveText="#ffffff",
-        navBar="#5fd9b9", navFocus="#87d6c4",
-        card="#16262e", cardBorder="#243a44",
-        accent="#3cc7a6", accentSoft="#1d3a42", accentText="#9fe9d4",
-        btn="#1c3039", btnText="#e3eff0", btnBorder="#35505b",
-        btnHover="#24404b", btnPressed="#2b4b57",
-        btnDisabled="#1a2a32", btnDisabledText="#6f8990",
-        primaryTop="#2bb596", primaryBottom="#1a8a74",
-        primaryHoverTop="#36c7a6", primaryHoverBottom="#1f9a82",
-        primaryFocus="#7fe3cb",
+        bg="#1c1c1e", bg2="#1c1c1e", text="#f5f4f1", muted="#b0b0b8",
+        sideTop="#252527", sideBottom="#252527",
+        sideText="#f5f4f1", sideMuted="#b0b0b8", divider="#3a3a3e",
+        navHover="#323235", navActive="#3c3c40", navActiveText="#ffffff",
+        navBar="#deded8", navFocus="#deded8",
+        card="#2c2c2e", cardBorder="#3a3a3c",
+        accent="#deded8", accentSoft="#3a3a37", accentText="#e8e8e2",
+        btn="#3a3a3c", btnText="#f5f4f1", btnBorder="#444448",
+        btnHover="#48484c", btnPressed="#505055",
+        btnDisabled="#303033", btnDisabledText="#92929a",
+        primaryTop="#deded8", primaryBottom="#deded8", primaryText="#202020",
+        primaryHoverTop="#eeeeea", primaryHoverBottom="#eeeeea",
+        primaryFocus="#e8e8e2",
         danger="#ff9c94", dangerBorder="#6b3a3a", dangerHover="#3a2629",
-        inputBg="#12222a", inputBorder="#35505b", inputFocus="#3cc7a6",
+        inputBg="#242426", inputBorder="#505055", inputFocus="#deded8",
         onAccent="#06231d",
-        videoTop="#081217", videoBottom="#050c0f",
-        videoText="#cfe0df", videoBorder="#1d333c",
+        videoTop="#111113", videoBottom="#111113",
+        videoText="#cfe0df", videoBorder="#111113",
         logBg="#0b181d", logText="#d5e4e4", logBorder="#1d333c",
-        idleBg="#1d323b", idleText="#cfe0e3", idleBar="#5f7f87",
+        idleBg="#38383c", idleText="#d1d1d6", idleBar="#92929a",
         okBg="#143d33", okText="#aef0d4", okBar="#35c29f",
         warnBg="#4a3615", warnText="#ffe0a3", warnBar="#e0a030",
         alarmBg="#4f2a2d", alarmText="#ffd3d0", alarmBar="#ef6a60",
-        sourceBg="#1d323b",
-        sliderGroove="#2d4650", sliderFill="#3cc7a6",
+        sourceBg="#2c2c2e",
+        sliderGroove="#505055", sliderFill="#deded8",
         handle="#e9f3f4", handleHover="#ffffff",
-        scroll="#33505a", scrollHover="#4a6b76",
-        segBg="#16262e", segBorder="#243a44", segText="#9db6bc",
-        segActive="#24404b", segActiveText="#9fe9d4",
-        shadow="rgba(0, 0, 0, 0.45)",
+        scroll="#626269", scrollHover="#85858c",
+        segBg="#303033", segBorder="#303033", segText="#b0b0b8",
+        segActive="#505055", segActiveText="#ffffff",
+        shadow="none",
     )),
     "contrast": ("高对比", dict(
         _BASE,
@@ -138,16 +140,16 @@ THEMES = {
 
 STYLE = Template("""
 QWidget#dashboard {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 $bg, stop:1 $bg2);
+    background: $bg;
 }
 QWidget { color: $text; font-size: $font; }
 
 /* Sidebar */
 QFrame#sidebar {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 $sideTop, stop:1 $sideBottom);
-    border-radius: 22px;
+    background: $sideTop;
+    border-radius: 0px;
 }
-QLabel#brand { color: $sideText; font-size: 25px; font-weight: 700; }
+QLabel#brand { color: $sideText; font-size: 25px; font-weight: 600; }
 QLabel#sidebarCaption { color: $sideMuted; font-size: $smallFont; }
 QFrame#divider { background: $divider; border: none; min-height: 1px; max-height: 1px; }
 QLabel#privacyDot {
@@ -156,15 +158,15 @@ QLabel#privacyDot {
 }
 QPushButton[nav="true"] {
     color: $sideMuted; background: transparent; border: 2px solid transparent; border-radius: 12px;
-    min-height: 44px; padding: 0 10px 0 16px; text-align: left; font-weight: 600;
+    min-height: $controlHeight; padding: 0 10px; text-align: left; font-weight: 500;
 }
 QPushButton[nav="true"]:hover { background: $navHover; color: $sideText; }
 QPushButton[nav="true"]:checked { background: $navActive; color: $navActiveText; }
 QPushButton[nav="true"]:focus { border-color: $navFocus; }
-QPushButton[nav="true"]:checked:focus { border-color: $navActive; }
+QPushButton[nav="true"]:checked:focus { border-color: $navFocus; }
 
 /* Header */
-QLabel#heading { font-size: $titleFont; font-weight: 700; color: $text; }
+QLabel#heading { font-size: $titleFont; font-weight: 600; color: $text; }
 QLabel#subheading { font-size: $smallFont; color: $muted; }
 QFrame#segment { background: $segBg; border: 1px solid $segBorder; border-radius: 14px; }
 QPushButton[seg="true"] {
@@ -174,14 +176,13 @@ QPushButton[seg="true"] {
 QPushButton[seg="true"]:hover { color: $text; }
 QPushButton[seg="true"]:checked { background: $segActive; color: $segActiveText; }
 QPushButton[seg="true"]:focus { border-color: $accent; }
-QPushButton[seg="true"]:checked:focus { border-color: $segActive; }
+QPushButton[seg="true"]:checked:focus { border-color: $accent; }
 
 /* Cards and text */
 QFrame#card {
-    background: $card; border: $cardBorderWidth solid $cardBorder; border-radius: 18px;
+    background: $card; border: $cardBorderWidth solid $cardBorder; border-radius: 16px;
 }
-QFrame#accentBar { background: $accent; border-radius: 2px; }
-QLabel#section { font-size: $sectionFont; font-weight: 700; color: $text; }
+QLabel#section { font-size: $sectionFont; font-weight: 600; color: $text; }
 QLabel#muted { color: $muted; }
 QLabel#tag {
     color: $accentText; background: $accentSoft; border-radius: 10px;
@@ -189,7 +190,7 @@ QLabel#tag {
 }
 QLabel#value {
     color: $accentText; background: $accentSoft; border-radius: 9px;
-    padding: 2px 10px; font-weight: 700; min-width: 30px;
+    padding: 2px 10px; font-weight: 600; min-width: 30px;
 }
 
 /* Video */
@@ -197,12 +198,12 @@ QLabel#video {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 $videoTop, stop:1 $videoBottom);
     border: 1px solid $videoBorder; border-radius: 16px; color: $videoText; font-size: 21px;
 }
-QLabel#source { color: $muted; background: $sourceBg; border-radius: 10px; padding: 8px 12px; }
+QLabel#source { color: $muted; padding: 4px 0; font-size: $smallFont; }
 
 /* Status */
 QLabel#status {
-    font-weight: 700; font-size: 21px; padding: 16px; border-radius: 14px;
-    border: 1px solid transparent; border-left: 6px solid $idleBar;
+    font-weight: 600; font-size: 21px; padding: 12px; border-radius: 14px;
+    border: 1px solid transparent; border-left: 3px solid $idleBar;
     background: $idleBg; color: $idleText;
 }
 QLabel#status[tone="ok"] { background: $okBg; color: $okText; border-left-color: $okBar; }
@@ -212,31 +213,31 @@ QLabel#status[tone="alarm"] { background: $alarmBg; color: $alarmText; border-le
 /* Buttons */
 QPushButton {
     background: $btn; color: $btnText; border: $btnBorderWidth solid $btnBorder; border-radius: 12px;
-    min-height: 44px; padding: 0 16px; font-weight: 600;
+    min-height: $controlHeight; padding: 0 16px; font-weight: 500;
 }
 QPushButton:hover { background: $btnHover; border-color: $accent; }
 QPushButton:pressed { background: $btnPressed; }
 QPushButton:focus { border: 2px solid $accent; }
 QPushButton:disabled { background: $btnDisabled; color: $btnDisabledText; border-color: $btnDisabled; }
 QPushButton#primary {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 $primaryTop, stop:1 $primaryBottom);
+    background: $primaryTop;
     color: $primaryText; border: 2px solid transparent; border-radius: 14px;
-    min-height: 50px; font-weight: 700;
+    min-height: $actionHeight; font-weight: 600;
 }
 QPushButton#primary:hover {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 $primaryHoverTop, stop:1 $primaryHoverBottom);
+    background: $primaryHoverTop;
 }
 QPushButton#primary:pressed { background: $primaryBottom; }
 QPushButton#primary:focus { border-color: $primaryFocus; }
 QPushButton#primary:disabled { background: $btnDisabled; color: $btnDisabledText; border-color: $btnDisabled; }
-QPushButton#reset { color: $danger; border-color: $dangerBorder; min-height: 50px; }
+QPushButton#reset { color: $danger; border-color: $dangerBorder; min-height: $actionHeight; }
 QPushButton#reset:hover { background: $dangerHover; border-color: $danger; }
 QPushButton#reset:focus { border-color: $danger; }
 
 /* Inputs */
 QLineEdit, QComboBox {
     background: $inputBg; color: $text; border: 1px solid $inputBorder; border-radius: 12px;
-    min-height: 44px; padding: 0 14px;
+    min-height: $controlHeight; padding: 0 14px;
     selection-background-color: $accent; selection-color: $onAccent;
 }
 QLineEdit:focus, QComboBox:focus { border: 2px solid $inputFocus; }
@@ -268,6 +269,11 @@ QTextEdit#activityLog {
                  "Microsoft YaHei", "Noto Sans CJK SC", "PingFang SC";
 }
 
+QTextEdit#notificationResults {
+    color: $muted; background: $card; border: none;
+    padding: 0; font-size: $smallFont;
+}
+QTextEdit { background: $inputBg; color: $text; border: 1px solid $inputBorder; border-radius: 10px; padding: 8px; }
 /* Scrollbars */
 QScrollBar:vertical { background: transparent; width: 10px; margin: 6px 2px 6px 0; }
 QScrollBar::handle:vertical { background: $scroll; border-radius: 5px; min-height: 40px; }
@@ -306,17 +312,7 @@ def card(spacing=12):
 
 
 def section_title(text):
-    """Section heading with a short accent bar in front of the text."""
-    holder = QWidget()
-    row = QHBoxLayout(holder)
-    row.setContentsMargins(0, 0, 0, 0)
-    row.setSpacing(10)
-    bar = QFrame()
-    bar.setObjectName("accentBar")
-    bar.setFixedSize(5, 20)
-    row.addWidget(bar)
-    row.addWidget(label(text, "section"))
-    return holder
+    return label(text, "section")
 
 
 def _pen(color, width=1.7):
@@ -449,23 +445,6 @@ class ChevronComboBox(QComboBox):
         ]))
 
 
-class NavButton(QPushButton):
-    """Sidebar entry that paints a short accent bar while it is checked."""
-
-    accent_color = QColor(_BASE["navBar"])
-
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        if not self.isChecked():
-            return
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(self.accent_color)
-        height = 22
-        painter.drawRoundedRect(QRectF(6, (self.height() - height) / 2, 4, height), 2, 2)
-
-
 class VideoLabel(QLabel):
     """Video surface that keeps its rounded corners while frames are shown."""
 
@@ -498,19 +477,21 @@ class MainDashboard(QWidget):
         self.colors = THEMES["day"][1]
         self._glyphs = []
         root = QHBoxLayout(self)
-        root.setContentsMargins(20, 20, 20, 20)
-        root.setSpacing(20)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
         # Sidebar: brand, navigation, privacy note.
         rail = QFrame()
         rail.setObjectName("sidebar")
-        rail.setFixedWidth(200)
+        self.rail = rail
+        rail.setFixedWidth(244)
         nav = QVBoxLayout(rail)
-        nav.setContentsMargins(16, 22, 16, 20)
+        nav.setContentsMargins(16, 30, 16, 24)
         nav.setSpacing(8)
         brand = QHBoxLayout()
         brand.setSpacing(12)
-        mark = label("")
+        self.brand_mark = label("")
+        mark = self.brand_mark
         logo = QPixmap(resource_path("assets/ems-logo.png"))
         mark.setPixmap(logo.scaled(46, 46, Qt.AspectRatioMode.KeepAspectRatio,
                                    Qt.TransformationMode.SmoothTransformation))
@@ -531,21 +512,14 @@ class MainDashboard(QWidget):
         nav.addSpacing(10)
         # Navigation comes first in the tab order, so it takes the window's initial focus.
         self.navigation = QButtonGroup(self)
-        for index, (title, _subtitle) in enumerate(PAGES):
-            button = NavButton(navigation_icon(index, self.colors), title)
-            button.setProperty("nav", True)
-            button.setCheckable(True)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-            button.setIconSize(QSize(26, 26))
-            self.navigation.addButton(button, index)
-            nav.addWidget(button)
+        self.arc_navigation = ArcNavigation(self.navigation, PAGES, navigation_icon, self.colors)
+        nav.addWidget(self.arc_navigation)
         root.addWidget(rail)
 
         # Header: page title with subtitle, theme switch.
         content = QVBoxLayout()
-        content.setContentsMargins(4, 2, 4, 0)
-        content.setSpacing(16)
+        content.setContentsMargins(28, 24, 28, 20)
+        content.setSpacing(24)
         root.addLayout(content, 1)
         heading = QVBoxLayout()
         heading.setContentsMargins(0, 0, 0, 0)
@@ -553,29 +527,29 @@ class MainDashboard(QWidget):
         self.title = label("", "heading")
         self.subtitle = label("", "subheading")
         heading.addWidget(self.title)
-        heading.addWidget(self.subtitle)
+        self.subtitle.hide()
         header = QHBoxLayout()
         header.addLayout(heading)
         header.addStretch()
-        header.addWidget(label("主题", "muted"))
-        segment = QFrame()
-        segment.setObjectName("segment")
-        segment_layout = QHBoxLayout(segment)
-        segment_layout.setContentsMargins(4, 4, 4, 4)
-        segment_layout.setSpacing(2)
+
         self.theme_keys = list(THEMES)
-        self.theme_picker = QButtonGroup(self)
-        for index, key in enumerate(self.theme_keys):
-            button = QPushButton(THEMES[key][0])
-            button.setProperty("seg", True)
-            button.setCheckable(True)
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-            self.theme_picker.addButton(button, index)
-            segment_layout.addWidget(button)
-        header.addWidget(segment)
+        self.theme_picker = ChevronComboBox()
+        self.theme_picker.setAccessibleName("外观主题")
+        for key in self.theme_keys:
+            self.theme_picker.addItem(THEMES[key][0], key)
+        self.theme_picker.setFixedWidth(108)
+        header.addWidget(self.theme_picker)
+        self.care_button = QPushButton("关怀模式")
+        self.care_button.setObjectName("careMode")
+        self.care_button.setCheckable(True)
+        self.care_button.setAccessibleDescription("放大文字和操作控件，减少切换动画")
+        self.care_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.care_button.setChecked(self.preferences.value("care_mode", False, type=bool) is True)
+        self.care_button.toggled.connect(self.toggle_care_mode)
+        header.addWidget(self.care_button)
         content.addLayout(header)
 
+        self.page_animation = None
         self.pages = QStackedWidget()
         content.addWidget(self.pages, 1)
 
@@ -603,10 +577,10 @@ class MainDashboard(QWidget):
         self.navigation.button(0).setChecked(True)
         self.show_page_header(0)
 
-        self.theme_picker.idClicked.connect(self.apply_theme)
         saved_theme = self.preferences.value("theme", "day", type=str)
         initial = self.theme_keys.index(saved_theme) if saved_theme in self.theme_keys else 0
-        self.theme_picker.button(initial).setChecked(True)
+        self.theme_picker.setCurrentIndex(initial)
+        self.theme_picker.currentIndexChanged.connect(self.apply_theme)
         self.apply_theme()
         self.navigation.button(0).setFocus()
 
@@ -628,47 +602,67 @@ class MainDashboard(QWidget):
 
     def navigate(self, index):
         """Show a page; focus follows the selection so no stale ring is left behind."""
+        if self.page_animation is not None:
+            self.page_animation.stop()
+            self.pages.setGraphicsEffect(None)
+            self.page_animation.deleteLater()
+            self.page_animation = None
+        changed = self.pages.currentIndex() != index
         self.pages.setCurrentIndex(index)
-        self.navigation.button(index).setFocus()
+        self.navigation.button(index).setChecked(True)
+        self.navigation.button(index).setFocus(Qt.FocusReason.MouseFocusReason)
+        if changed and not self.care_button.isChecked():
+            effect = QGraphicsOpacityEffect(self.pages)
+            self.pages.setGraphicsEffect(effect)
+            self.page_animation = QPropertyAnimation(effect, b"opacity", self)
+            self.page_animation.setDuration(160)
+            self.page_animation.setStartValue(0.82)
+            self.page_animation.setEndValue(1.0)
+            self.page_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self.page_animation.finished.connect(lambda: self.pages.setGraphicsEffect(None))
+            self.page_animation.start()
 
     def set_theme(self, theme):
         """Switch to a theme by key: "day", "night" or "contrast"."""
         if theme in self.theme_keys:
-            self.theme_picker.button(self.theme_keys.index(theme)).setChecked(True)
-            self.apply_theme()
+            self.theme_picker.setCurrentIndex(self.theme_keys.index(theme))
 
     def apply_theme(self, _index=None):
-        button = self.theme_picker.checkedButton()
-        if button is None:
-            return
-        theme = self.theme_keys[self.theme_picker.id(button)]
-        self.colors = THEMES[theme][1]
-        self.setStyleSheet(STYLE.substitute(self.colors))
+        theme = self.theme_picker.currentData()
+        self.colors = dict(THEMES[theme][1])
+        care = self.care_button.isChecked()
+        if care:
+            self.colors.update(font="20px", titleFont="30px", sectionFont="21px",
+                               smallFont="17px", logFont="18px", controlHeight="48px", actionHeight="52px")
+        self.setStyleSheet(STYLE.substitute(self.colors) + "\nQPushButton#careMode:checked { background: "
+                           + self.colors["accentSoft"] + "; border-color: " + self.colors["accent"] + "; }")
+        self.arc_navigation.colors = self.colors
+        self.arc_navigation.care_mode = care
+        for nav_button in self.arc_navigation.buttons:
+            nav_button.animation.stop()
+            nav_button.set_emphasis(float(nav_button.isChecked()))
+        self.arc_navigation.position_buttons()
+        self.arc_navigation.update()
+        self.rail.setFixedWidth(264 if care else 244)
         ChevronComboBox.chevron_color = QColor(self.colors["muted"])
-        NavButton.accent_color = QColor(self.colors["navBar"])
-        self.apply_shadows(self.colors["shadow"])
         self.apply_icons()
-        button.setFocus()
         self.preferences.setValue("theme", theme)
 
-    def apply_shadows(self, shadow):
-        for frame in self.findChildren(QFrame, "card"):
-            if shadow == "none":
-                frame.setGraphicsEffect(None)
-                continue
-            effect = frame.graphicsEffect()
-            if not isinstance(effect, QGraphicsDropShadowEffect):
-                effect = QGraphicsDropShadowEffect(frame)
-                effect.setOffset(0, 5)
-                effect.setBlurRadius(24)
-                frame.setGraphicsEffect(effect)
-            effect.setColor(QColor(shadow))
+    def toggle_care_mode(self, enabled):
+        self.preferences.setValue("care_mode", enabled)
+        if enabled and self.page_animation is not None:
+            self.page_animation.stop()
+            self.pages.setGraphicsEffect(None)
+        self.apply_theme()
 
     def apply_icons(self):
         for index, button in enumerate(self.navigation.buttons()):
             button.setIcon(navigation_icon(index, self.colors))
         for button, kind, role in self._glyphs:
-            button.setIcon(glyph(kind, self.colors[role]))
+            icon = glyph(kind, self.colors[role])
+            disabled = glyph(kind, self.colors["btnDisabledText"])
+            icon.addPixmap(disabled.pixmap(QSize(44, 44)), QIcon.Mode.Disabled)
+            button.setIcon(icon)
 
     def action_button(self, text, kind, role="accent", name=""):
         """Push button with a line glyph; the glyph color follows the theme."""
@@ -704,21 +698,22 @@ class MainDashboard(QWidget):
         preview_layout.addWidget(self.source_label)
         layout.addWidget(preview, 1)
 
-        actions, action_layout = card()
-        actions.setFixedWidth(300)
+        actions, action_layout = card(spacing=10)
+        actions.setMinimumWidth(262)
         action_layout.addWidget(section_title("当前状态"))
         self.status_label = label("", "status")
         self.status_label.setWordWrap(True)
         action_layout.addWidget(self.status_label)
         self.set_status("正在启动", "idle")
-        action_layout.addWidget(section_title("最近一次告警邮件"))
+        action_layout.addWidget(section_title("邮件通知"))
         self.notification_results = QTextEdit()
+        self.notification_results.setObjectName("notificationResults")
         self.notification_results.setAccessibleName("邮件通知结果")
         self.notification_results.setReadOnly(True)
         self.notification_results.setPlainText("暂无告警通知")
-        self.notification_results.setFixedHeight(76)
+        self.notification_results.setFixedHeight(64)
         action_layout.addWidget(self.notification_results)
-        action_layout.addWidget(section_title("常用操作"))
+        action_layout.addSpacing(8)
         self.call_btn = self.action_button("语音询问", "mic", "primaryText", "primary")
         self.call_btn.setEnabled(False)
         action_layout.addWidget(self.call_btn)
@@ -726,10 +721,17 @@ class MainDashboard(QWidget):
         self.snap_btn = self.action_button("保存当前画面", "camera")
         self.snap_btn.setEnabled(False)
         action_layout.addWidget(self.snap_btn)
-        action_layout.addStretch()
+        action_layout.addSpacing(4)
         self.reset_btn = self.action_button("解除警报", "check", "danger", "reset")
         action_layout.addWidget(self.reset_btn)
-        layout.addWidget(actions)
+        action_layout.addStretch()
+        action_scroll = QScrollArea()
+        action_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        action_scroll.setWidgetResizable(True)
+        action_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        action_scroll.setWidget(actions)
+        action_scroll.setFixedWidth(282)
+        layout.addWidget(action_scroll)
         return page
 
     def records_page(self):
