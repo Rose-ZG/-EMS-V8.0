@@ -24,7 +24,7 @@ Elder Monitor System is an intelligent monitoring solution designed for nursing 
 
 Use the monitoring home page to view the live feed, check the current state, save a snapshot, or clear an alarm. The settings page handles video sources, emergency contacts, and detection thresholds. The care plan page previews features in development.
 
-Choose **Morning**, **Night**, or **High Contrast** using the theme picker in the upper-right corner. The app remembers your choice. On Windows, double-click `EMS.exe` from the project root after creating `.venv` and installing `requirements.txt` there. See the [Windows setup instructions](README.md#3-启动桌面端).
+Choose **Light**, **Dark**, or **High Contrast** using the theme picker in the upper-right corner. Enable **Care Mode** for larger text and controls with reduced navigation motion. The curved sidebar highlights the selected page with a larger translucent surface. The app remembers both preferences. On Windows, double-click `EMS.exe` from the project root after creating `.venv` and installing `requirements.txt` there. See the [Windows setup instructions](README.md#3-启动桌面端).
 
 See the [Linux / Jetson deployment guide](docs/linux-deployment.md) for device setup. To enable alert emails, copy [`.env.example`](.env.example) to `.env` and fill in your local SMTP settings.
 

@@ -426,7 +426,7 @@ class VideoWorker(QThread):
 
             current_time = time.monotonic()
             needs_confirmation = (
-                not self.is_interacting and len(self.fall_history) >= 10
+                not self.is_alarming and not self.is_interacting and len(self.fall_history) >= 10
                 and self.get_fall_ratio() > 0.5
             )
             preview_due = current_time - self.last_preview_time >= 1 / 15

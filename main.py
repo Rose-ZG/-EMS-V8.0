@@ -3,7 +3,9 @@ import os
 import platform
 import subprocess
 import sys
+import threading
 import time
+from queue import Empty, SimpleQueue
 
 import cv2
 import numpy as np
@@ -77,6 +79,8 @@ class Controller(QMainWindow):
         self.sync_params()
         self.last_frame_time = 0.0
         self.alert_state = None
+        self.email_results = SimpleQueue()
+        self.email_batches = {}
         self.camera_scan_complete = False
         self.preview_timer = QTimer(self)
         self.preview_timer.setInterval(66)
@@ -111,7 +115,7 @@ class Controller(QMainWindow):
     def _setup_email_contacts(self):
         self.smtp_config = {
             "server": os.environ.get("SMTP_SERVER", "smtp.qq.com"),
-            "port": int(os.environ.get("SMTP_PORT", "465")),
+            "port": os.environ.get("SMTP_PORT", "465"),
             "user": os.environ.get("SMTP_USER", ""),
             "password": os.environ.get("SMTP_PASSWORD", ""),
         }
@@ -136,6 +140,7 @@ class Controller(QMainWindow):
         self.worker.conf_val = self.ui.c_slider.value() / 100.0
 
     def update_preview(self):
+        self.update_email_results()
         frame = self.worker.latest_frame
         now = time.monotonic()
         self.ui.call_btn.setEnabled(self.worker.assistant is not None and not self.worker.is_interacting)
@@ -164,12 +169,17 @@ class Controller(QMainWindow):
                 self.ui.set_status("暂无视频信号", "idle")
 
     def process_emergency_alert(self, frame):
+        if self.alert_state == "alarm":
+            return
+        self.worker.is_alarming = True
         self.alert_state = "alarm"
         self.ui.set_status("已确认险情", "alarm")
         self.log.alert("Voice confirmation marked this event as an emergency.")
         self.send_alert_email(frame)
 
     def trigger_local_alarm(self):
+        if self.alert_state == "alarm":
+            return
         self.alert_state = "confirming"
         self.ui.set_status("疑似跌倒 · 正在确认", "warn")
         self.hw.alert_with_voice(active=True)
@@ -183,7 +193,6 @@ class Controller(QMainWindow):
 
     def reset_system(self):
         self.worker.is_alarming = False
-        self.worker.is_interacting = False
         self.is_fall_ongoing = False
         self.fall_start_time = None
         self.worker.fall_history.clear()
@@ -193,18 +202,77 @@ class Controller(QMainWindow):
         self.log.success("System reset complete.")
 
     def send_alert_email(self, fall_frame):
-        has_enabled_contact = False
-        for contact in self.contacts:
-            if contact.get("enabled") and contact.get("email"):
-                has_enabled_contact = True
-                success = self.email_notifier.send_fall_alert(contact["email"], fall_frame, location="EMS device")
-                if success:
-                    self.log.success(f"Alert email sent to {contact['name']} ({contact['email']}).")
-                else:
-                    self.log.error(f"Failed to send alert email to {contact['name']} ({contact['email']}).")
+        self.email_batches.pop("alert", None)
+        recipients = (
+            contact["email"] for contact in self.contacts
+            if contact.get("enabled") and contact.get("email")
+        )
+        self.start_email_batch("alert", fall_frame, recipients)
 
-        if not has_enabled_contact:
-            self.log.warn("No valid emergency email address is configured.")
+    def start_email_batch(self, kind, frame, recipients):
+        contacts = tuple(dict.fromkeys(recipients))
+        test_email = kind == "test"
+        widget = self.ui.test_email_results if test_email else self.ui.notification_results
+        widget.show()
+        if not contacts:
+            widget.setPlainText("未发送：未配置收件人。")
+            self.log.warn("No email recipients are configured.")
+            return
+
+        notifier = self.email_notifier
+        if notifier.configuration_error:
+            widget.setPlainText(f"未发送：{notifier.configuration_error}")
+            self.log.warn(notifier.configuration_error)
+            return
+
+        statuses = dict.fromkeys(contacts, "等待发送")
+        self.email_batches[kind] = statuses
+        self.show_email_results(kind, statuses)
+        if test_email:
+            self.ui.test_email_btn.setEnabled(False)
+
+        results = self.email_results
+        logger = self.log
+        occurred_at = time.strftime("%Y-%m-%d %H:%M:%S")
+
+        def send():
+            for email in contacts:
+                results.put((kind, statuses, email, "发送中"))
+                try:
+                    accepted = notifier.send_fall_alert(
+                        email, frame, location="EMS device", test=test_email, occurred_at=occurred_at
+                    )
+                except Exception as exc:
+                    logger.error(f"Email send failed for {email}: {exc}")
+                    accepted = False
+                results.put((kind, statuses, email, "邮件服务器已接收" if accepted else "发送失败"))
+
+        try:
+            threading.Thread(target=send, name=f"ems-email-{kind}", daemon=True).start()
+        except RuntimeError as exc:
+            logger.error(f"Could not start email worker: {exc}")
+            for email in contacts:
+                results.put((kind, statuses, email, "发送失败"))
+
+    def update_email_results(self):
+        while True:
+            try:
+                kind, statuses, email, result = self.email_results.get_nowait()
+            except Empty:
+                return
+            if self.email_batches.get(kind) is statuses:
+                statuses[email] = result
+                self.show_email_results(kind, statuses)
+                if all(
+                    status not in {"等待发送", "发送中"} for status in statuses.values()
+                ):
+                    del self.email_batches[kind]
+                    if kind == "test":
+                        self.ui.test_email_btn.setEnabled(True)
+
+    def show_email_results(self, kind, statuses):
+        widget = self.ui.notification_results if kind == "alert" else self.ui.test_email_results
+        widget.setPlainText("\n".join(f"{email}  ·  {status}" for email, status in statuses.items()))
 
     def save_phone_number(self):
         email_text = self.ui.phone_edit.text().strip()
@@ -219,50 +287,14 @@ class Controller(QMainWindow):
             self.log.error("Please enter at least one valid email address.")
 
     def send_test_email(self):
-        current_email = self.ui.phone_edit.text().strip()
-        if current_email:
-            self._replace_contacts_from_text(current_email)
-
-        if not self.contacts:
-            self.ui.contact_feedback.setText("请先填写联系人邮箱。")
-            self.ui.contact_feedback.show()
-            self.log.error("Please add an emergency contact email first.")
+        if "test" in self.email_batches:
             return
+        recipients = (item.strip() for item in self.ui.phone_edit.text().split(","))
 
-        self.ui.contact_feedback.setText("正在发送测试邮件…")
-        self.ui.contact_feedback.show()
-        self.ui.contact_feedback.repaint()
-        self.log.info("Sending test email...")
-        has_enabled_contact = False
-        all_success = True
-        for contact in self.contacts:
-            if contact.get("enabled") and contact.get("email"):
-                has_enabled_contact = True
-                test_frame = np.zeros((480, 640, 3), dtype=np.uint8)
-                cv2.putText(test_frame, "EMS Test Email", (120, 240), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (255, 255, 255), 3)
-                cv2.putText(
-                    test_frame,
-                    time.strftime("%Y-%m-%d %H:%M:%S"),
-                    (140, 300),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.8,
-                    (200, 200, 200),
-                    2,
-                )
-                success = self.email_notifier.send_fall_alert(contact["email"], test_frame, location="EMS device [test]")
-                if success:
-                    self.log.success(f"Test email sent to {contact['name']} ({contact['email']}).")
-                else:
-                    self.log.error(f"Failed to send test email to {contact['name']} ({contact['email']}).")
-                    all_success = False
-
-        if not has_enabled_contact:
-            self.ui.contact_feedback.setText("未配置有效的联系人邮箱。")
-        elif all_success:
-            self.ui.contact_feedback.setText("测试邮件已发送。")
-            self.log.success("All test emails were sent successfully.")
-        else:
-            self.ui.contact_feedback.setText("部分或全部测试邮件发送失败，请查看运行日志。")
+        frame = np.zeros((480, 640, 3), dtype=np.uint8)
+        cv2.putText(frame, "EMS Test Email", (120, 240), cv2.FONT_HERSHEY_SIMPLEX,
+                    1.2, (255, 255, 255), 3)
+        self.start_email_batch("test", frame, (email for email in recipients if email))
 
     def refresh_cameras(self):
         self.ui.ref_btn.setEnabled(False)
